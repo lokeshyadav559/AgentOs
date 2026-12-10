@@ -1,6 +1,6 @@
 {
   "name": "agentos-web-workspace",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "pnpm workspace root for the AgentOS web UI (apps/web). The AgentOS backend is Python (see pyproject.toml).",

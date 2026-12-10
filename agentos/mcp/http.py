@@ -21,6 +21,7 @@ from typing import Any
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
+from agentos import __version__
 from agentos.mcp.context import McpRuntime, McpServer, call_tool_logged, tool_index
 
 _sessions: dict[str, tuple[McpRuntime, dict]] = {}
@@ -61,7 +62,7 @@ async def _dispatch(runtime: McpRuntime, index: dict, msg: dict) -> dict | None:
         return _ok(msg_id, {
             "protocolVersion": params.get("protocolVersion", "2025-03-26"),
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "agentos", "version": "0.1.0"},
+            "serverInfo": {"name": "agentos", "version": __version__},
         })
     if method == "ping":
         return _ok(msg_id, {})
