@@ -6,8 +6,8 @@ from tests.helpers import make_context, new_project, agent_by_name, create_task,
 
 
 @pytest.fixture
-async def ctx(tmp_path):
-    c = await make_context(tmp_path)
+async def ctx(tmp_path, monkeypatch):
+    c = await make_context(tmp_path, monkeypatch)
     yield c
     c["svc"].scheduler.stop()
 

@@ -2,8 +2,8 @@
 DeepSeek routing tests. Mirrors test/09-deepseek-routing.test.ts.
 """
 import pytest
+from agentos.runners.base import RunnerUnavailableError
 from agentos.runners.routing import choose_runner
-from agentos.runners.simulated import SimulatedRunner
 from agentos.runners.models import is_deepseek_model, estimate_deepseek_cost
 
 
@@ -24,15 +24,13 @@ def test_deepseek_routing_with_key():
     assert isinstance(choice["runner"], DeepSeekRunner)
 
 
-def test_deepseek_routing_no_key_falls_back_to_simulated():
-    choice = choose_runner(
-        agent_preference="inherit",
-        model="deepseek-chat",
-        deepseek_api_key=None,
-    )
-    assert choice["kind"] == "deepseek"
-    assert isinstance(choice["runner"], SimulatedRunner)
-    assert "simulated" in choice["note"]
+def test_deepseek_routing_no_key_raises():
+    with pytest.raises(RunnerUnavailableError, match="DEEPSEEK_API_KEY"):
+        choose_runner(
+            agent_preference="inherit",
+            model="deepseek-chat",
+            deepseek_api_key=None,
+        )
 
 
 def test_claude_routing_with_key():
@@ -46,14 +44,13 @@ def test_claude_routing_with_key():
     assert isinstance(choice["runner"], CloudClaudeRunner)
 
 
-def test_claude_routing_no_key_falls_back():
-    choice = choose_runner(
-        agent_preference="inherit",
-        model="claude-opus-4",
-        anthropic_api_key=None,
-    )
-    assert choice["kind"] == "cloud"
-    assert isinstance(choice["runner"], SimulatedRunner)
+def test_claude_routing_no_key_raises():
+    with pytest.raises(RunnerUnavailableError, match="ANTHROPIC_API_KEY"):
+        choose_runner(
+            agent_preference="inherit",
+            model="claude-opus-4",
+            anthropic_api_key=None,
+        )
 
 
 def test_cost_estimation():
@@ -62,6 +59,9 @@ def test_cost_estimation():
     assert cost > 0
 
 
-def test_local_preference():
-    choice = choose_runner(agent_preference="local", model="deepseek-chat")
-    assert choice["kind"] == "local"
+def test_local_preference_raises():
+    with pytest.raises(RunnerUnavailableError, match="local runner"):
+        choose_runner(agent_preference="local", model="deepseek-chat", kiro_cli="/nonexistent/kiro-cli")
+    with pytest.raises(RunnerUnavailableError, match="AGENTOS_LOCAL_RUNNER=0"):
+        choose_runner(agent_preference="local", model="deepseek-chat", local_enabled=False)
+

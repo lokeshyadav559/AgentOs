@@ -411,7 +411,7 @@ Every agent session is prompted as:
 > `Mission / Process / Deliverable / Exit criteria / Do not` skeleton. The
 > reconstruction label is a docs/code matter, NOT agent-facing text:
 > prompts never carry it (§24). Canonical text lives in
-> `src/prompts/prompts.ts`.
+> `agentos/prompts/prompts.py`.
 
 ### 8.1 Foundational prompt (reconstructed from the talk, not his verbatim file)
 
@@ -474,7 +474,7 @@ defined by the role prompt below; this prompt is the rules of the house.
 ### 8.2 Role prompts (reconstructed)
 
 Each role prompt is structured as **Mission / Process / Deliverable /
-Exit criteria / Do not** (canonical text in `src/prompts/prompts.ts`).
+Exit criteria / Do not** (canonical text in `agentos/prompts/prompts.py`).
 Abridged contracts:
 
 **plan**

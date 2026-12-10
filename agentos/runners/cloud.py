@@ -1,22 +1,22 @@
 """
 Cloud runner (Claude Agent SDK via Strands Agents). Port of src/runners/cloud.ts.
-Falls back to SimulatedRunner when ANTHROPIC_API_KEY is absent.
 """
 from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timezone
 from typing import Any
 
+from agentos.mcp.context import call_tool_logged, tool_index
 from agentos.mcp.index import servers_for_manifest
-from agentos.runners.base import Runner, RunnerHandle, SessionOutcome
+from agentos.runners.base import Runner, RunnerHandle, SessionOutcome, build_prompts
 
 
 class _CloudHandle(RunnerHandle):
     def __init__(self) -> None:
         self._done_fut: asyncio.Future[SessionOutcome] = asyncio.get_event_loop().create_future()
         self._runtime: Any = None
+        self._task: asyncio.Future | None = None
 
     @property
     def done(self):
@@ -29,6 +29,8 @@ class _CloudHandle(RunnerHandle):
     async def destroy(self) -> None:
         if self._runtime:
             self._runtime.cancel_wait()
+        if self._task and not self._task.done():
+            self._task.cancel()  # stop the model loop, not just the inbox wait
 
 
 class CloudClaudeRunner(Runner):
@@ -45,7 +47,7 @@ class CloudClaudeRunner(Runner):
                         cwd: str, script: Any = None) -> _CloudHandle:
         handle = _CloudHandle()
         handle._runtime = runtime
-        asyncio.ensure_future(self._run(handle, session_id, manifest, runtime, cwd))
+        handle._task = asyncio.ensure_future(self._run(handle, session_id, manifest, runtime, cwd))
         return handle
 
     async def _run(self, handle: _CloudHandle, session_id: str, manifest: Any,
@@ -62,52 +64,27 @@ class CloudClaudeRunner(Runner):
                 ))
 
     async def _invoke_agent(self, session_id: str, manifest: Any, runtime: Any, cwd: str) -> SessionOutcome:
-        import os
-        os.environ["ANTHROPIC_API_KEY"] = self._api_key
+        from strands import Agent  # type: ignore[import-untyped]
+        from strands.models.anthropic import AnthropicModel  # type: ignore[import-untyped]
 
-        from strands import Agent, tool  # type: ignore[import-untyped]
-
-        servers = servers_for_manifest(manifest.mcpConnections)
-        tools = _build_strands_tools(servers, runtime, session_id)
-
-        system_prompt = (
-            f"{manifest.agent.foundationalPrompt}\n\n{manifest.agent.rolePrompt}"
-        )
-        if manifest.agent.skills:
-            skill_text = "\n\n".join(
-                s["body"] for s in manifest.agent.skills if s.get("body")
-            )
-            if skill_text:
-                system_prompt += f"\n\n## Skills\n{skill_text}"
-
-        task_prompt = ""
-        if manifest.task:
-            task_prompt = (
-                f"## Current Task\nName: {manifest.task.name}\n"
-                f"Description: {manifest.task.description}"
-            )
-        elif manifest.goal:
-            task_prompt = (
-                f"## Goal\nTitle: {manifest.goal.title}\nSpec: {manifest.goal.spec}\n"
-                f"Progress so far:\n{manifest.goal.progressLog or '(none)'}"
-            )
+        tools = [_strands_tool(name, server, tool, runtime)
+                 for name, (server, tool) in tool_index(servers_for_manifest(manifest.mcpConnections)).items()]
+        system_prompt, task_prompt = build_prompts(manifest)
 
         agent = Agent(
-            model=manifest.agent.model,
+            # A bare model string would make Strands default to Bedrock; pin Anthropic + this key.
+            model=AnthropicModel(client_args={"api_key": self._api_key},
+                                 model_id=manifest.agent.model, max_tokens=8192),
             system_prompt=system_prompt,
             tools=tools,
+            callback_handler=None,  # default handler prints the transcript to stdout
         )
+        # Async end to end: tools run on this event loop, next to McpRuntime's DB session.
+        result = await agent.invoke_async(task_prompt)
 
-        # Run in thread pool to avoid blocking event loop
-        loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(None, lambda: agent(task_prompt))
-
-        cost = None
-        if hasattr(result, "metrics") and result.metrics:
-            m = result.metrics
-            input_t = getattr(m, "input_tokens", 0) or 0
-            output_t = getattr(m, "output_tokens", 0) or 0
-            cost = round((input_t * 15 + output_t * 75) / 1_000_000, 6)  # claude-opus-4 approx
+        usage = result.metrics.accumulated_usage
+        cost = round((usage.get("inputTokens", 0) * 15 + usage.get("outputTokens", 0) * 75)
+                     / 1_000_000, 6)  # claude-opus-4 list price approximation
 
         return SessionOutcome(
             status="ok",
@@ -117,29 +94,15 @@ class CloudClaudeRunner(Runner):
         )
 
 
-def _build_strands_tools(servers, runtime, session_id: str):
-    """Convert McpServer tools into Strands @tool functions."""
-    from strands import tool as strands_tool  # type: ignore[import-untyped]
-    tools = []
-    for server in servers:
-        for mcp_tool in server.tools:
-            # Capture in closure
-            async def _call(args: dict, _s=server, _t=mcp_tool) -> str:
-                try:
-                    result = await _s.call(runtime, _t.name, args)
-                    return json.dumps(result)
-                except Exception as e:
-                    return json.dumps({"error": str(e)})
+def _strands_tool(name: str, server, mcp_tool, runtime):
+    """Expose one ACL'd AgentOS tool to Strands with its real input schema."""
+    from strands.tools.tools import PythonAgentTool  # type: ignore[import-untyped]
 
-            # Strands requires synchronous functions; wrap with asyncio.run
-            import functools
-            def make_tool(name, desc, call_fn):
-                @strands_tool
-                def t(args: dict = None) -> str:  # type: ignore[misc]
-                    return asyncio.get_event_loop().run_until_complete(call_fn(args or {}))
-                t.__name__ = name.replace(".", "_")
-                t.__doc__ = desc
-                return t
+    async def run(tool_use, **_):
+        output, error = await call_tool_logged(runtime, server, mcp_tool.name, tool_use.get("input"))
+        return {"toolUseId": tool_use["toolUseId"], "status": "error" if error else "success",
+                "content": [{"text": error if error else json.dumps(output)}]}
 
-            tools.append(make_tool(mcp_tool.name, mcp_tool.description, _call))
-    return tools
+    spec = {"name": name, "description": mcp_tool.description,
+            "inputSchema": {"json": mcp_tool.input_schema}}
+    return PythonAgentTool(name, spec, run)

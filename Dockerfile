@@ -1,55 +1,48 @@
 # syntax=docker/dockerfile:1
-# AgentOS — multi-stage image: compile in the build stage, ship only the
-# compiled artifacts + production dependencies in the runtime stage.
-#
-# Published to GHCR on version tags (v*): ghcr.io/<owner>/agentos:<tag> and
-# :latest. Data (SQLite DB, vault keys, blobs, work dirs) lives in /data.
+# AgentOS — multi-stage image.
+# Build stage: install web deps + compile the React SPA.
+# Runtime stage: python:3.12-slim + production Python deps + compiled web assets.
+# Data (SQLite DB, vault keys, blobs, work dirs) lives in /data.
 
-FROM node:22-bookworm-slim AS build
+# ── build: compile React SPA ──────────────────────────────────────────────────
+FROM node:22-bookworm-slim AS web-build
 ENV PNPM_HOME=/pnpm
 RUN npm install -g pnpm@11.7.0
 WORKDIR /app
 
-# better-sqlite3 compiles from source (native addon); bookworm-slim has no
-# toolchain, so node-gyp cannot find Python — install what the build needs.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 make g++ \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install with the lockfile first (dependency layer is cached).
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile
 
-# Build server + CLI + PWA web.
-COPY . .
-RUN pnpm build
+COPY apps/web ./apps/web
+RUN cd apps/web && pnpm build
 
-FROM node:22-bookworm-slim AS runtime
-ENV NODE_ENV=production \
-    PORT=3000 \
+# ── runtime ───────────────────────────────────────────────────────────────────
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
     AGENTOS_DATA_DIR=/data \
-    PNPM_HOME=/pnpm
-RUN npm install -g pnpm@11.7.0
+    PORT=3000
 
 WORKDIR /app
-# Production dependencies only, from the lockfile. better-sqlite3 needs the
-# toolchain to compile; purge it afterwards so the runtime image stays slim
-# (the compiled .node binary survives).
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY apps/web/package.json apps/web/
+
+# System deps for cryptography / aiosqlite native extensions; git for session
+# repo clones; tzdata for cron timezones.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 make g++ \
-    && rm -rf /var/lib/apt/lists/* \
-    && pnpm install --prod --frozen-lockfile \
-    && apt-get purge -y --auto-remove python3 make g++ \
+    && apt-get install -y --no-install-recommends build-essential libffi-dev git tzdata \
     && rm -rf /var/lib/apt/lists/*
 
-# Compiled artifacts from the build stage.
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/apps/web/dist ./apps/web/dist
+# Python package + pinned dependencies (pyproject.toml). The source must be
+# present for the wheel build: hatch packages ["agentos"].
+COPY pyproject.toml ./
+COPY agentos ./agentos
+RUN pip install --no-cache-dir .
 
-# Run as an unprivileged user; /data is the only writable path.
+# Compiled React SPA from web-build stage.
+COPY --from=web-build /app/apps/web/dist ./apps/web/dist
+
+# Unprivileged user; /data is the only writable path at runtime.
 RUN useradd --system --uid 10001 --create-home agentos \
     && mkdir -p /data \
     && chown -R agentos:agentos /data
@@ -57,7 +50,8 @@ USER agentos
 
 VOLUME ["/data"]
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "dist/api/server.js"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD python -c "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:${PORT:-3000}/api/health'); exit(0 if r.status==200 else 1)"
+
+CMD ["python", "-m", "agentos.api.server"]

@@ -1,7 +1,7 @@
 from __future__ import annotations
 """R2 filesystem MCP. Port of src/mcp/fs.ts."""
 from agentos.acl.grants import check_fs_op, normalize_path
-from agentos.mcp.context import McpServer, McpTool, create_mcp_server
+from agentos.mcp.context import STR, McpServer, McpTool, create_mcp_server, schema
 
 
 def create_fs_mcp_server() -> McpServer:
@@ -39,9 +39,12 @@ def create_fs_mcp_server() -> McpServer:
         return {"ok": True}
 
     return create_mcp_server("r2-fs", [
-        McpTool("fs.list", "List entries under a folder path.", fs_list),
-        McpTool("fs.read", "Read a file's UTF-8 content.", fs_read),
-        McpTool("fs.write", "Write (create or replace) a UTF-8 text file.", fs_write),
-        McpTool("fs.mkdir", "Validate a folder path (requires write grant).", fs_mkdir),
-        McpTool("fs.delete", "Delete a file (requires delete grant).", fs_delete),
+        McpTool("fs.list", "List entries under a folder path.", fs_list, schema(path=STR)),
+        McpTool("fs.read", "Read a file's UTF-8 content.", fs_read, schema(("path",), path=STR)),
+        McpTool("fs.write", "Write (create or replace) a UTF-8 text file.", fs_write,
+                schema(("path", "content"), path=STR, content=STR, mime=STR)),
+        McpTool("fs.mkdir", "Validate a folder path (requires write grant).", fs_mkdir,
+                schema(("path",), path=STR)),
+        McpTool("fs.delete", "Delete a file (requires delete grant).", fs_delete,
+                schema(("path",), path=STR)),
     ])

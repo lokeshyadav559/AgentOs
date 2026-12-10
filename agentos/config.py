@@ -12,7 +12,7 @@ import secrets
 from pathlib import Path
 from typing import Optional
 
-from pydantic import model_validator
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,14 +20,32 @@ class Config(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AGENTOS_", extra="ignore")
 
     data_dir: str = ""
-    port: int = 3000
+    port: int = Field(3000, validation_alias=AliasChoices("PORT", "AGENTOS_PORT"))
     host: str = "0.0.0.0"
     public_url: str = ""
     secret: str = ""
     operator_token: str = ""
-    anthropic_api_key: Optional[str] = None
-    deepseek_api_key: Optional[str] = None
-    deepseek_base_url: str = "https://api.deepseek.com"
+    # The README documents the bare provider names; accept both spellings.
+    anthropic_api_key: Optional[str] = Field(
+        None, validation_alias=AliasChoices("AGENTOS_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"))
+    deepseek_api_key: Optional[str] = Field(
+        None, validation_alias=AliasChoices("AGENTOS_DEEPSEEK_API_KEY", "DEEPSEEK_API_KEY"))
+    deepseek_base_url: str = Field(
+        "https://api.deepseek.com",
+        validation_alias=AliasChoices("AGENTOS_DEEPSEEK_BASE_URL", "DEEPSEEK_BASE_URL"))
+
+    # LLM backend for every session:
+    #   api      — bring your own key (Anthropic / DeepSeek, routed by model name)
+    #   endpoint — an OpenAI-compatible endpoint (e.g. the Ericsson-provided LLM gateway)
+    #   kiro     — local `kiro-cli` in headless mode, billed to the developer's Kiro subscription
+    llm_backend: str = "api"
+    llm_endpoint_url: Optional[str] = None      # base URL; we POST {url}/v1/chat/completions
+    llm_endpoint_api_key: Optional[str] = None
+    llm_endpoint_model: Optional[str] = None    # overrides agent.model when set
+    kiro_cli: str = "kiro-cli"
+    kiro_model: Optional[str] = None            # e.g. claude-sonnet-5.5; unset → Kiro's default
+    kiro_usd_per_credit: Optional[float] = None  # unset → cost not tracked (goal spend cap won't trip)
+
     local_runner: str = "1"  # set "0" to disable
     push_subject: str = "mailto:operator@agentos.local"
 

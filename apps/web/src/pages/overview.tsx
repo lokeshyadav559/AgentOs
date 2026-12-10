@@ -40,8 +40,17 @@ export function OverviewPage({ projectId }: { projectId: string }) {
         <Card title="Runtime">
           {config.data && (
             <>
-              <p>Claude: {config.data.hasApiKey ? "cloud enabled" : "simulated (no ANTHROPIC_API_KEY)"}</p>
-              <p>DeepSeek: {config.data.hasDeepseekKey ? "cloud enabled (BYOK)" : "simulated (no DEEPSEEK_API_KEY)"}</p>
+              <p>LLM backend: {{
+                api: "API keys (BYOK)",
+                endpoint: config.data.hasEndpoint ? "OpenAI-compatible endpoint" : "endpoint (not configured — sessions will fail)",
+                kiro: `Kiro CLI headless${config.data.kiroModel ? ` (${config.data.kiroModel})` : ""}`,
+              }[config.data.llmBackend] ?? config.data.llmBackend}</p>
+              {config.data.llmBackend === "api" && (
+                <>
+                  <p>Claude: {config.data.hasApiKey ? "enabled" : "disabled (no ANTHROPIC_API_KEY — sessions will fail)"}</p>
+                  <p>DeepSeek: {config.data.hasDeepseekKey ? "enabled (BYOK)" : "disabled (no DEEPSEEK_API_KEY — sessions will fail)"}</p>
+                </>
+              )}
               <p>Cloud busy: {config.data.cloudBusy ? "yes" : "no"} · Local runner: {config.data.localRunnerEnabled ? "enabled" : "disabled"}</p>
               <p>Public URL: {config.data.publicUrl}</p>
             </>

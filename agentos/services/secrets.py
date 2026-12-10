@@ -33,11 +33,16 @@ class SecretService:
         )
 
     def decrypt(self, payload: str) -> str:
-        nonce_b, ct_b = payload.split(".", 1)
-        nonce = base64.urlsafe_b64decode(nonce_b + "==")
-        ct = base64.urlsafe_b64decode(ct_b + "==")
-        aesgcm = AESGCM(self._key)
-        return aesgcm.decrypt(nonce, ct, None).decode()
+        def unb64(s: str) -> bytes:
+            return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+        parts = payload.split(".")
+        if len(parts) == 3:  # TS-era vault format: iv.tag.ciphertext
+            nonce, tag, enc = (unb64(p) for p in parts)
+            ct = enc + tag
+        else:  # nonce.ciphertext+tag
+            nonce, ct = unb64(parts[0]), unb64(parts[1])
+        return AESGCM(self._key).decrypt(nonce, ct, None).decode()
 
     async def create_ref(self, project_id: str, name: str, purpose: str,
                          value: str | None = None) -> dict:

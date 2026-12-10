@@ -1,6 +1,9 @@
 # Dependencies and build output
 node_modules/
 dist/
+.venv/
+__pycache__/
+.pytest_cache/
 *.tsbuildinfo
 
 # Runtime data (SQLite DB, blobs, vault keys, work dirs)

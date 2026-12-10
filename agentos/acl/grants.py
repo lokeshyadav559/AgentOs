@@ -124,7 +124,7 @@ def build_session_manifest(
             id=goal.id,
             title=goal.title,
             spec=goal.spec,
-            definitionOfDone=[d.text for d in goal.definition_of_done],
+            definitionOfDone=[d["text"] for d in goal.definition_of_done],
             progressLog=goal.progress_log,
         )
         if goal

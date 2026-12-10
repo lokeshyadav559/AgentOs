@@ -1,12 +1,11 @@
-# AgentOS CI/CD — Python rewrite pipeline.
+# AgentOS CI/CD — Python pipeline.
 #
 # Jobs:
-#   verify-python   → pytest acceptance suite (no API keys needed)
-#   verify-ts       → original TS typecheck + acceptance tests (kept for reference)
-#   build-web       → compile React SPA
-#   functional      → boot Python server + run HTTP smoke tests
-#   deploy          → GitHub Release on version tags (v*)
-#   docker-python   → build/push python Dockerfile.python image to GHCR
+#   verify     → pytest acceptance suite (no API keys needed)
+#   build-web  → compile React SPA
+#   functional → boot Python server + run HTTP smoke tests
+#   deploy     → GitHub Release on version tags (v*)
+#   docker     → build/push Dockerfile image to GHCR
 name: ci
 
 on:
@@ -21,8 +20,8 @@ concurrency:
 
 jobs:
   # ── Python acceptance suite ──────────────────────────────────────────────
-  verify-python:
-    name: Verify Python (pytest)
+  verify:
+    name: Verify (pytest)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -40,29 +39,6 @@ jobs:
       - name: Run tests
         run: pytest -v
 
-  # ── TS verify (kept for the original Node server) ────────────────────────
-  verify-ts:
-    name: Verify TS (typecheck + acceptance)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.7.0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
-
   # ── Build React SPA ──────────────────────────────────────────────────────
   build-web:
     name: Build React SPA
@@ -70,7 +46,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-    needs: [verify-python, verify-ts]
+    needs: [verify]
     steps:
       - uses: actions/checkout@v4
 
@@ -164,9 +140,9 @@ jobs:
             --title "AgentOS ${VER} (Python)" \
             --generate-notes
 
-  # ── Docker Python image ───────────────────────────────────────────────────
-  docker-python:
-    name: Docker Python image (GHCR)
+  # ── Docker image ───────────────────────────────────────────────────────
+  docker:
+    name: Docker image (GHCR)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -191,7 +167,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/agentos-py
+          images: ghcr.io/${{ github.repository_owner }}/agentos
           tags: |
             type=ref,event=tag
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
@@ -201,7 +177,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: Dockerfile.python
+          file: Dockerfile
           push: ${{ startsWith(github.ref, 'refs/tags/v') }}
           tags: ${{ steps.meta.outputs.tags }}
           platforms: ${{ startsWith(github.ref, 'refs/tags/v') && 'linux/amd64,linux/arm64' || 'linux/amd64' }}

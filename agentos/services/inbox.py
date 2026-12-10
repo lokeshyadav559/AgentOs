@@ -10,11 +10,7 @@ from agentos.db.client import get_session
 from agentos.db.models import InboxMessage as InboxMessageRow
 
 
-class HttpError(Exception):
-    def __init__(self, status: int, message: str) -> None:
-        super().__init__(message)
-        self.status = status
-        self.message = message
+from agentos.errors import HttpError  # noqa: E402  (re-exported)
 
 
 class InboxService:

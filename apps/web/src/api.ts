@@ -85,7 +85,7 @@ class Api {
   login(token: string): Promise<{ ok: boolean }> { return this.req("POST", "/api/login", { token }); }
   logout(): Promise<{ ok: boolean }> { return this.req("POST", "/api/logout"); }
   me(): Promise<{ operator: boolean }> { return this.req("GET", "/api/me"); }
-  adminConfig(): Promise<{ localRunnerEnabled: boolean; hasApiKey: boolean; hasDeepseekKey: boolean; cloudBusy: boolean; port: number; publicUrl: string }> {
+  adminConfig(): Promise<{ localRunnerEnabled: boolean; hasApiKey: boolean; hasDeepseekKey: boolean; llmBackend: "api" | "endpoint" | "kiro"; hasEndpoint: boolean; kiroModel: string | null; cloudBusy: boolean; port: number; publicUrl: string }> {
     return this.req("GET", "/api/admin/config");
   }
 

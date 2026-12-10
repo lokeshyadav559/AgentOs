@@ -12,11 +12,7 @@ from agentos.db.models import Agent as AgentRow, TaskTemplate as TaskTemplateRow
 from agentos.config import hmac_hex, safe_equal
 
 
-class HttpError(Exception):
-    def __init__(self, status: int, message: str) -> None:
-        super().__init__(message)
-        self.status = status
-        self.message = message
+from agentos.errors import HttpError  # noqa: E402  (re-exported)
 
 
 def _sanitize_payload(payload: object, depth: int = 0) -> str:
@@ -127,9 +123,14 @@ class TriggerService:
             message=f'webhook fired → task "{task["name"]}" ({agent.name})',
             task_id=task["id"],
         )
-        session = await self._svc.sessions.request(  # type: ignore[attr-defined]
-            project_id=t.project_id, agent_id=agent.id, task_id=task["id"]
-        )
+        try:
+            session = await self._svc.sessions.request(  # type: ignore[attr-defined]
+                project_id=t.project_id, agent_id=agent.id, task_id=task["id"]
+            )
+        except HttpError as e:
+            if e.status != 409:
+                raise
+            return task  # the scheduler's tick dispatched the new "now" task first
         import asyncio
         asyncio.ensure_future(self._start_session(session["id"], t.project_id, t.name, task["id"]))
         return task

@@ -12,11 +12,7 @@ from agentos.db.client import get_session
 from agentos.db.models import Agent as AgentRow, Goal as GoalRow, KV, Session as SessionRow
 
 
-class HttpError(Exception):
-    def __init__(self, status: int, message: str) -> None:
-        super().__init__(message)
-        self.status = status
-        self.message = message
+from agentos.errors import HttpError  # noqa: E402  (re-exported)
 
 
 _STOPWORDS = {
@@ -45,14 +41,11 @@ def _normalize_text(s: str) -> str:
 
 
 def _rotate(lst: list[dict], last_name: str | None) -> dict | None:
+    """Next agent after `last_name` (wrapping); first one when there is no history."""
     if not lst:
         return None
-    out = list(lst)
-    if last_name:
-        idx = next((i for i, a in enumerate(out) if a["name"] == last_name), -1)
-        if idx >= 0:
-            out.append(out.pop(0 if idx == 0 else idx))
-    return out[0] if out else None
+    idx = next((i for i, a in enumerate(lst) if a["name"] == last_name), -1) if last_name else -1
+    return lst[(idx + 1) % len(lst)]
 
 
 class GoalService:
@@ -92,8 +85,8 @@ class GoalService:
             spend_cap_usd=input.get("spendCapUsd"),
             spend_usd=0.0,
             max_duration_minutes=input.get("maxDurationMinutes"),
-            stuck_threshold=input.get("stuckThreshold", 19),
-            runner_preference=input.get("runnerPreference", "auto"),
+            stuck_threshold=input.get("stuckThreshold") or 19,
+            runner_preference=input.get("runnerPreference") or "auto",
             progress_log="",
             started_at=None,
             session_ids=[],
@@ -110,6 +103,8 @@ class GoalService:
             row = result.scalar_one_or_none()
             if not row:
                 raise HttpError(404, "goal not found")
+            if not row.definition_of_done:
+                raise HttpError(400, "cannot approve an empty definition of done")
             row.dod_approved = True
             row.started_at = row.started_at or datetime.now(timezone.utc).isoformat()
             await db.commit()
@@ -201,7 +196,7 @@ class GoalService:
             await self.set_status(goal_id, "stopped-spend")
             return {"action": "stop", "stopReason": "stopped-spend",
                     "summary": f"spend {g['spendUsd']} >= cap {g['spendCapUsd']}"}
-        if g["maxDurationMinutes"] and g["startedAt"]:
+        if g["maxDurationMinutes"] is not None and g["startedAt"]:
             from datetime import timezone as tz
             elapsed = (datetime.now(tz.utc) - datetime.fromisoformat(g["startedAt"])).total_seconds() / 60
             if elapsed >= g["maxDurationMinutes"]:

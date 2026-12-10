@@ -15,23 +15,27 @@ from agentos.config import load_config
 from agentos.db.client import create_tables, init_engine
 
 
-def _print_operator_token(config) -> None:
-    token_path = Path(config.data_dir) / "operator-token.key"
-    first_boot = not token_path.exists() or token_path.stat().st_size == 0
-    print(f"\nAgentOS control plane")
-    print(f"  URL:   http://{config.host}:{config.port}")
-    if first_boot:
-        print(f"  Token: {config.operator_token}  ← save this")
+def _print_banner(config) -> None:
+    import os
+    host = "127.0.0.1" if config.host in ("0.0.0.0", "::") else config.host
+    print("\nAgentOS control plane")
+    print(f"  URL:      http://{host}:{config.port}")
+    if os.environ.get("AGENTOS_OPERATOR_TOKEN"):
+        print("  Token:    (from AGENTOS_OPERATOR_TOKEN)")
     else:
-        print(f"  Token: (set in {token_path})")
-    runner_note = []
-    if config.anthropic_api_key:
-        runner_note.append("claude")
-    if config.deepseek_api_key:
-        runner_note.append("deepseek")
-    if not runner_note:
-        runner_note.append("simulated (no API key)")
-    print(f"  Runner: {', '.join(runner_note)}")
+        print(f"  Token:    {config.operator_token}  (also in {Path(config.data_dir) / 'operator-token.key'})")
+    print(f"  Data dir: {config.data_dir}")
+    backend = config.llm_backend
+    if backend == "kiro":
+        note = f"kiro-cli headless{f' ({config.kiro_model})' if config.kiro_model else ''}"
+    elif backend == "endpoint":
+        note = ("OpenAI-compatible endpoint" if config.llm_endpoint_url and config.llm_endpoint_api_key
+                else "endpoint NOT configured — set AGENTOS_LLM_ENDPOINT_URL / _API_KEY")
+    else:
+        keys = [n for n, k in (("claude", config.anthropic_api_key), ("deepseek", config.deepseek_api_key)) if k]
+        note = "BYOK: " + (", ".join(keys) if keys else
+                           "none — sessions fail until ANTHROPIC_API_KEY or DEEPSEEK_API_KEY is set")
+    print(f"  LLM:      {note}")
     print()
 
 
@@ -48,10 +52,12 @@ def build_app() -> FastAPI:
         svc = await build_services(config)
         services_holder["svc"] = svc
 
-        _print_operator_token(config)
+        await svc.sessions.recover_orphans()
+        _print_banner(config)
         svc.scheduler.start()
         yield
         svc.scheduler.stop()
+        await svc.sessions.shutdown()
 
     from agentos.api.app import create_app
     app = create_app(services_holder)
@@ -62,7 +68,10 @@ def build_app() -> FastAPI:
 def main() -> None:
     config = load_config()
     app = build_app()
-    uvicorn.run(app, host=config.host, port=config.port, log_level="info")
+    # Long-lived requests (an agent blocked in inbox.ask over /mcp, SSE live
+    # viewers) never close on their own; without a cap SIGTERM waits forever and
+    # the lifespan shutdown (which fails in-flight sessions) never runs.
+    uvicorn.run(app, host=config.host, port=config.port, log_level="info", timeout_graceful_shutdown=5)
 
 
 if __name__ == "__main__":
