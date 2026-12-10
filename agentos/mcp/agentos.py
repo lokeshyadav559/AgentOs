@@ -1,5 +1,5 @@
 from __future__ import annotations
-"""AgentOS MCP server. Port of src/mcp/agentos.ts."""
+"""The agentos tool server: tasks, goals, collaborators, project info."""
 from agentos.mcp.context import STR, McpServer, McpTool, create_mcp_server, schema
 from agentos.acl.grants import check_fs_op
 

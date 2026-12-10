@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type Trigger, type Automation } from "../api";
+import { api, type Trigger } from "../api";
 import { Card, useApi, Btn, Field, Input, TextArea, Select, Modal, Form, ErrorBox, Empty } from "../ui";
 
 export function TriggersPage({ projectId, automations = false }: { projectId: string; automations?: boolean }) {
@@ -27,7 +27,7 @@ export function TriggersPage({ projectId, automations = false }: { projectId: st
                   <td className="small">{a.taskTemplateId ? "template" : (a.taskBody ?? "").slice(0, 40)}</td>
                 </tr>
               ))}
-              {(automationsData.data ?? []).length === 0 && <tr><td colSpan={5}><Empty>No automations. Cron jobs spawn tasks/agents on schedule (§15).</Empty></td></tr>}
+              {(automationsData.data ?? []).length === 0 && <tr><td colSpan={5}><Empty>No automations. Automations create a task for an agent on a cron schedule.</Empty></td></tr>}
             </tbody>
           </table>
         ) : (
@@ -35,7 +35,7 @@ export function TriggersPage({ projectId, automations = false }: { projectId: st
             <thead><tr><th>Name</th><th>Agent</th><th>Webhook URL</th><th>Signature</th></tr></thead>
             <tbody>
               {(triggers.data ?? []).map((t) => <TriggerRow key={t.id} t={t} projectId={projectId} onRotated={() => triggers.reload()} agents={agents.data ?? []} />)}
-              {(triggers.data ?? []).length === 0 && <tr><td colSpan={4}><Empty>No triggers. POST /hooks/:id with the signature header spawns a scoped job (§14).</Empty></td></tr>}
+              {(triggers.data ?? []).length === 0 && <tr><td colSpan={4}><Empty>No triggers. A signed POST to /hooks/:id creates a task for the trigger's agent.</Empty></td></tr>}
             </tbody>
           </table>
         )}
@@ -51,7 +51,6 @@ export function TriggersPage({ projectId, automations = false }: { projectId: st
 
 function TriggerRow({ t, projectId, onRotated, agents }: { t: Trigger; projectId: string; onRotated: () => void; agents: { id: string; name: string }[] }) {
   const [copied, setCopied] = useState(false);
-  const hookUrl = `${location.origin}/#/hooks/${t.id}`.replace("/#/", "/");
   const curl = `curl -X POST ${location.origin}/hooks/${t.id} \\\n  -H "content-type: application/json" \\\n  -H "x-agentos-signature: <sha256-hmac of body with secret>" \\\n  -d '{"event":"..."}'`;
   return (
     <tr>

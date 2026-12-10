@@ -1,21 +1,10 @@
 """
-DeepSeek runner (BYOK, OpenAI-compatible API). Port of src/runners/deepseek.ts.
-Uses httpx for async HTTP; tool calls loop mirrors the TS implementation.
+Runner for OpenAI-compatible chat APIs: DeepSeek (your own key) and the
+`endpoint` backend (e.g. the Ericsson gateway).
 
-Harness hardening (Fan et al., "An Empirical Study of Harness Design for
-Coding Agents", arXiv:2609.20804): this is the one hand-rolled ReAct loop
-in the codebase (the Claude cloud runner delegates its loop to the Agent
-SDK, which manages this itself), so it is the one that needs it. Two
-findings are applied, both to the fixed execution substrate rather than
-as new agent-facing options:
-- Stuck detection: a reminder after repeated identical tool calls, a hard
-  stop after a longer identical-failing streak. The paper runs this in
-  every condition it studies; cheap and uncontroversial.
-- Context management, tier T1 (elision only): stale tool-result bodies
-  are replaced with short stubs once the running transcript crosses a
-  token-budget threshold, which is what prevents the unbounded
-  `messages` list from blowing the context window on long tasks. See
-  context_management.py for the tier-choice rationale.
+This is the one runner with its own tool-call loop, so it carries two
+safeguards: stuck detection (stuck_detection.py) and trimming of old tool
+output when the conversation gets long (context_management.py).
 """
 from __future__ import annotations
 

@@ -1,8 +1,7 @@
 from __future__ import annotations
 """
-Scheduler: fires scheduled/recurring tasks and cron automations. Port of
-src/services/scheduler.ts. A plain asyncio tick loop; `now` is injectable so
-tests can drive cron on a fake clock.
+Scheduler: starts due tasks and fires cron automations. A plain asyncio
+tick loop; `now` is injectable so tests can drive cron on a fake clock.
 """
 import asyncio
 import re
@@ -204,7 +203,7 @@ class SchedulerService:
                     project_id=row.project_id, type="task", actor="scheduler",
                     message=f'dispatching task "{row.name}" to agent', task_id=row.id,
                 )
-                asyncio.ensure_future(self._start_session(session["id"], row.project_id, row.id, row.name))
+                asyncio.ensure_future(self._start_session(session["id"], row.project_id, row.id))
             except HttpError as e:
                 if e.status == 409:  # a manual run / webhook already has it in flight
                     continue
@@ -221,7 +220,7 @@ class SchedulerService:
             message=f"dispatch failed: {e}", task_id=row.id,
         )
 
-    async def _start_session(self, session_id: str, project_id: str, task_id: str, task_name: str) -> None:
+    async def _start_session(self, session_id: str, project_id: str, task_id: str) -> None:
         try:
             await self._svc.sessions.start(session_id)  # type: ignore[attr-defined]
         except Exception as e:
@@ -284,7 +283,3 @@ class SchedulerService:
             project_id=a.project_id, type="automation", actor="scheduler",
             message=f'automation "{a.name}" fired → task "{task["name"]}"', task_id=task["id"],
         )
-
-    async def poke_task(self, task_id: str) -> None:
-        self._due_marked.discard(task_id)
-        await self.tick()

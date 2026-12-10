@@ -1,14 +1,14 @@
 """
-Agent-facing prompt text: the foundational prompt, the role contracts, the
-skill playbooks and the orchestrator prompt. Reconstructed from the AgentOS
-talk; the provenance label (RECONSTRUCTED_NOTICE) is never injected into
-agent-facing text.
+Agent prompts: the foundational prompt, role prompts, skills and the goal
+orchestrator prompt.
 
 When you change a default here, add the old text's hash to
 agentos/db/migrate.py PREVIOUS_DEFAULTS so existing projects that still use
 the untouched old default get upgraded.
 """
 
+# Older versions prefixed this label to prompts; it is stripped on import and
+# never sent to agents.
 RECONSTRUCTED_NOTICE = "Reconstructed from Danny Postma's AgentOS talk — not his verbatim prompt."
 
 PLAN_MODE_SKILL_BODY = (

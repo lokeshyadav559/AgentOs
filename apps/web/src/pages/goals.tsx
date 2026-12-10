@@ -110,7 +110,7 @@ function GoalDetail({ projectId, goal, onClose, onChanged }: { projectId: string
         {!goal.dodApproved && (
           <div className="row">
             <Btn kind="primary" onClick={() => void act(() => api.approveDod(projectId, goal.id))}>Approve DoD & start loop</Btn>
-            <p className="small muted">The loop does not start until the DoD is approved (§11).</p>
+            <p className="small muted">The goal starts once you approve its definition of done.</p>
           </div>
         )}
         {goal.dodApproved && goal.status === "active" && (

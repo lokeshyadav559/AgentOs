@@ -1,5 +1,5 @@
 """
-MCP runtime context. Port of src/mcp/context.ts.
+Per-session tool runtime: what tool handlers can see and do.
 """
 from __future__ import annotations
 
@@ -157,9 +157,6 @@ class McpServer:
                     f"network wall denied: {self.name} ({host}) not in environment allowlist"
                 )
         return await tool.handler(rt, args or {})
-
-    def list_tools(self) -> list[dict]:
-        return [{"name": t.name, "description": t.description} for t in self.tools]
 
 
 def schema(required: tuple[str, ...] = (), **props: dict) -> dict:

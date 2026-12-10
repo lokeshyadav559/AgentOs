@@ -1,6 +1,6 @@
 """
-Default project catalog. Port of src/domain/defaults.ts.
-Agents, environments, skills, MCP connections, and the compound-engineer-workflow template.
+What every new project starts with: agents, environments, skills, tool
+connections and task templates.
 """
 from agentos.prompts.prompts import FOUNDATIONAL_PROMPT, ROLE_PROMPTS, SKILLS
 from agentos.runners.models import DEFAULT_MODELS
@@ -105,7 +105,7 @@ def project_defaults(project_id: str) -> dict:
         {
             "project_id": project_id,
             "name": "compound-engineer-workflow",
-            "description": '~3-hour fully managed feature build (his words; actual runs ~5–6h): spec (human-gated) → plan → multi-agent plan review → revise → implement with E2E → code review → fixes → wiki → human PR review.',
+            "description": "Full feature build: spec (you approve) → plan → plan review → revise → implement → code review → fixes → wiki → your PR review.",
             "variables": ["branchName", "featureTitle"],
             "steps": compound_engineer_steps(),
         }

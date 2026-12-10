@@ -1,5 +1,5 @@
 from __future__ import annotations
-"""Inbox service. Port of src/services/inbox.ts."""
+"""Inbox: agent questions and messages for the operator."""
 import uuid
 from datetime import datetime, timezone
 from typing import Optional

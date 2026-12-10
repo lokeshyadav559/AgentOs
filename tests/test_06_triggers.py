@@ -1,5 +1,5 @@
 """
-Webhook trigger tests. Mirrors test/06-triggers.test.ts §22 #6.
+Webhook trigger tests.
 """
 import pytest
 from tests.helpers import make_context, new_project, agent_by_name, client

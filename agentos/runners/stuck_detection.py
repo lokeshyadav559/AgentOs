@@ -1,14 +1,9 @@
 """
-Stuck detection — Fan et al., arXiv:2609.20804 §2.4.
+Stuck detection for the tool-call loop.
 
-A turn-based agent can spin, reissuing the same failing tool call until
-it exhausts its step budget. The paper runs this as a fixed component in
-every harness condition it studies: track streaks of identical
-(name, args) tool calls, inject a one-time reminder once a streak gets
-long, and hard-stop a streak of identical *failing* calls before it burns
-the full turn budget.
-
-Port of src/runners/stuck-detection.ts.
+An agent can repeat the same failing tool call until it runs out of turns.
+Track streaks of identical (name, args) calls: remind the model once a
+streak gets long, and stop a streak of identical failing calls early.
 """
 from __future__ import annotations
 

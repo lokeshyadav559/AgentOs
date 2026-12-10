@@ -87,7 +87,7 @@ function AgentDetail({ projectId, agent, onClose, onSaved }: { projectId: string
             ]} />
           </Field>
           <label className="checkbox"><input type="checkbox" checked={inbox} onChange={(e) => setInbox(e.target.checked)} /> inbox access</label>
-          <Field label="Role prompt (reconstructed — edit at your own risk)">
+          <Field label="Role prompt">
             <TextArea value={rolePrompt} onChange={setRolePrompt} rows={8} />
           </Field>
           <ErrorBox error={error} />

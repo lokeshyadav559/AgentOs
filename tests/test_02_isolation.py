@@ -1,5 +1,5 @@
 """
-ACL / grants tests. Mirrors test/02-isolation.test.ts §22 #2.
+Access-control tests.
 """
 import pytest
 from agentos.acl.grants import check_fs_op, normalize_path, path_within, network_allowed

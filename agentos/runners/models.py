@@ -1,6 +1,6 @@
 from __future__ import annotations
 """
-Model → provider mapping. Port of src/runners/models.ts.
+Model → provider mapping and default models.
 """
 
 DEFAULT_MODELS = {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type Task, type TaskStatus, type Agent, type TaskTemplate } from "../api";
-import { Card, useApi, Btn, Field, Input, TextArea, Select, Modal, Form, ErrorBox, Empty, Badge, relativeTime, shortId } from "../ui";
+import { useApi, Btn, Field, Input, TextArea, Select, Modal, Form, ErrorBox, Empty, Badge, relativeTime, shortId } from "../ui";
 
 const COLUMNS: { key: TaskStatus; label: string }[] = [
   { key: "todo", label: "To do" },

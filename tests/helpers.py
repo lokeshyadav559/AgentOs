@@ -3,13 +3,9 @@ Test harness: in-memory control plane with a fake runner (no API key, no
 network calls), manual scheduler ticks, and a disposable data dir.
 """
 import asyncio
-import shutil
-import tempfile
 from pathlib import Path
-from typing import AsyncGenerator
 
 import pytest
-import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 
 from tests.fakes import FakeRunner
@@ -87,17 +83,6 @@ async def wait_for(fn, timeout_ms: int = 10_000, what: str = "condition") -> Non
         if asyncio.get_event_loop().time() > deadline:
             raise TimeoutError(f"timeout waiting for {what}")
         await asyncio.sleep(0.025)
-
-
-async def tick_until_task_done(ctx: dict, task_id: str, max_ticks: int = 200) -> None:
-    for _ in range(max_ticks):
-        await ctx["svc"].scheduler.tick()
-        t = await ctx["svc"].tasks.get(task_id)
-        if t and t["status"] == "done":
-            return
-        await asyncio.sleep(0.02)
-    t = await ctx["svc"].tasks.get(task_id)
-    raise TimeoutError(f"task did not complete via scheduler (status={t and t['status']})")
 
 
 def client(ctx: dict) -> AsyncClient:

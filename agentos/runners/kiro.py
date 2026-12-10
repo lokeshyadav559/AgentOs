@@ -89,7 +89,7 @@ class KiroRunner(Runner):
         self._mcp_url = mcp_url
         self._model = model
         self._usd_per_credit = usd_per_credit
-        self.kind = kind  # "kiro" (LLM backend) or "local" (the §16 local runner)
+        self.kind = kind  # "kiro" (LLM backend) or "local" (the local runner)
 
     async def provision(self, *, session_id: str, manifest: Any, runtime: Any,
                         cwd: str, script: Any = None) -> _KiroHandle:

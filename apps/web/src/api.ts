@@ -1,7 +1,4 @@
-/**
- * Typed API client for the AgentOS control plane. Mirrors the domain DTOs
- * from the server (src/domain/types.ts).
- */
+/** Typed client for the AgentOS HTTP API. */
 
 export type TaskStatus = "todo" | "doing" | "review" | "done";
 export type GoalStatus = "active" | "paused" | "completed" | "stopped-spend" | "stopped-time" | "stopped-stuck";
@@ -117,7 +114,6 @@ class Api {
   createSecret(pid: string, body: { name: string; purpose: SecretRef["purpose"]; value?: string }): Promise<SecretRef> {
     return this.req("POST", `/api/projects/${pid}/secrets`, body);
   }
-  deleteSecret(pid: string, id: string): Promise<{ ok: boolean }> { return this.req("DELETE", `/api/projects/${pid}/secrets/${id}`); }
 
   files(pid: string, path: string): Promise<{ path: string; entries: FileEntry[] }> {
     return this.req("GET", `/api/projects/${pid}/files?path=${encodeURIComponent(path)}`);
@@ -142,9 +138,6 @@ class Api {
     return this.req("POST", `/api/projects/${pid}/tasks/${id}/run`);
   }
   templates(pid: string): Promise<TaskTemplate[]> { return this.req("GET", `/api/projects/${pid}/templates`); }
-  instantiateTemplate(pid: string, id: string, variables: Record<string, string>): Promise<Task[]> {
-    return this.req("POST", `/api/projects/${pid}/templates/${id}/instantiate`, { variables });
-  }
 
   goals(pid: string): Promise<Goal[]> { return this.req("GET", `/api/projects/${pid}/goals`); }
   goal(pid: string, id: string): Promise<Goal> { return this.req("GET", `/api/projects/${pid}/goals/${id}`); }

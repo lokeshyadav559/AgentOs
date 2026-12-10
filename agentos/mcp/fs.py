@@ -1,5 +1,5 @@
 from __future__ import annotations
-"""R2 filesystem MCP. Port of src/mcp/fs.ts."""
+"""The fs tool server: the project file store, limited to the agent's folder grants."""
 from agentos.acl.grants import check_fs_op, normalize_path
 from agentos.mcp.context import STR, McpServer, McpTool, create_mcp_server, schema
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 """
-MCP factory. Port of src/mcp/index.ts.
+Tool servers (MCP) available to sessions.
 Builds the tool servers a session may call from its manifest connection list.
 """
 from agentos.mcp.agentos import create_agentos_mcp_server
@@ -11,7 +11,8 @@ from agentos.mcp.workspace import create_workspace_mcp_server
 
 
 def create_front_mcp_server() -> McpServer:
-    """Stand-in Front support MCP (labeled). Read-only conversation access."""
+    """Front support tools (read-only). Reads conversations from the project
+    file store under /front/inbox/, or a demo conversation if there are none."""
     async def list_conversations(rt, args):
         entries = await rt.services.files.list(rt.manifest.projectId, "/front/inbox")
         convos = [{"id": e["path"].split("/")[-1], "path": e["path"], "updatedAt": e.get("updatedAt")}

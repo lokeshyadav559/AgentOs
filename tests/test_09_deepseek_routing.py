@@ -1,5 +1,5 @@
 """
-DeepSeek routing tests. Mirrors test/09-deepseek-routing.test.ts.
+DeepSeek routing tests.
 """
 import pytest
 from agentos.runners.base import RunnerUnavailableError
