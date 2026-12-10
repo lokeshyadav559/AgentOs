@@ -43,15 +43,22 @@ class PushService:
             result = await db.execute(select(PushSubscription))
             subs = result.scalars().all()
 
+        try:
+            from pywebpush import webpush  # type: ignore[import-untyped]
+        except ImportError:
+            return
+        import asyncio
         dead: list[str] = []
         for sub in subs:
             try:
-                from pywebpush import webpush, WebPushException  # type: ignore[import-untyped]
-                webpush(
+                # webpush is a blocking HTTP call; keep it off the event loop.
+                await asyncio.to_thread(
+                    webpush,
                     subscription_info={"endpoint": sub.endpoint, "keys": sub.keys},
                     data=payload,
                     vapid_private_key=self._private_key,
                     vapid_claims={"sub": self._subject},
+                    timeout=10,
                 )
             except Exception as e:
                 status = getattr(e, "response", None)

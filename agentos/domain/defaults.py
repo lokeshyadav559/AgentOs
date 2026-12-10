@@ -89,7 +89,7 @@ def project_defaults(project_id: str) -> dict:
         {
             "project_id": project_id,
             "name": "compound-engineer-workflow",
-            "description": "~3-hour fully managed feature build: spec → plan → review → revise → implement → code review → fixes → wiki → human PR review.",
+            "description": '~3-hour fully managed feature build (his words; actual runs ~5–6h): spec (human-gated) → plan → multi-agent plan review → revise → implement with E2E → code review → fixes → wiki → human PR review.',
             "variables": ["branchName", "featureTitle"],
             "steps": compound_engineer_steps(),
         }
@@ -101,56 +101,54 @@ def project_defaults(project_id: str) -> dict:
 
 def compound_engineer_steps() -> list[dict]:
     return [
-        {"name": "Write a spec", "agentName": "spec",
-         "prompt": "Write a detailed feature specification for {{featureTitle}} (branch {{branchName}}). "
-                   "Deliverable: a spec file attached to the task. Exit: spec attached, awaiting human approval — do not mark done.",
+        {"name": 'Write a spec', "agentName": 'spec',
+         "prompt": 'Write a detailed feature specification for {{featureTitle}} (branch {{branchName}}). Deliverable: a spec file attached to the task with context, requirements, acceptance criteria and an out-of-scope list. Exit: the spec is attached and awaiting human approval — do not mark the task done.',
          "approvalGate": True},
-        {"name": "Plan", "agentName": "plan",
-         "prompt": "Turn the approved spec for {{featureTitle}} (branch {{branchName}}) into a concrete, ordered implementation plan. "
-                   "Deliverable: a plan file attached to the task. Exit: plan attached, task finished. Do not implement.",
+        {"name": 'Plan', "agentName": 'plan',
+         "prompt": 'Turn the approved spec for {{featureTitle}} (branch {{branchName}}) into a concrete, ordered implementation plan. Deliverable: a plan file attached to the task. Exit: the plan is attached and the task is finished. Do not implement.',
          "approvalGate": False},
-        {"name": "Plan review", "agentName": "review-coordinator",
-         "prompt": "Spawn the plan-review specialists for {{featureTitle}}. "
-                   "Deliverable: consolidated report with must-fix / should-fix items. Exit: every specialist reported and consolidation attached.",
+        {"name": 'Plan review', "agentName": 'review-coordinator',
+         "prompt": 'Spawn the plan-review specialists (feasibility, scope-guardian, coherence, plan-risk) for the plan of {{featureTitle}}. Deliverable: a consolidated report with must-fix / should-fix items, attached to the task. Exit: every specialist reported and the consolidation is attached. Do not fix anything yourself.',
          "approvalGate": False},
-        {"name": "Revise plan", "agentName": "plan",
-         "prompt": "Revise the plan for {{featureTitle}} using the consolidated review. "
-                   "Deliverable: revised plan attached. Exit: must-fix items addressed.",
+        {"name": 'Revise plan', "agentName": 'plan',
+         "prompt": 'Revise the plan for {{featureTitle}} using the consolidated plan review (must-fix, then should-fix). Deliverable: the revised plan attached to the task. Exit: every must-fix is addressed in the revised plan and the task is finished.',
          "approvalGate": False},
-        {"name": "Implementation", "agentName": "implementation-plan-executioner",
-         "prompt": "Implement {{featureTitle}} on branch {{branchName}} exactly per the revised plan. "
-                   "Deliverable: committed implementation. Exit: all steps done, E2E run, work committed.",
+        {"name": 'Implementation', "agentName": 'implementation-plan-executioner',
+         "prompt": "Implement {{featureTitle}} on branch {{branchName}} exactly per the revised plan. Deliverable: a committed implementation. Exit: all plan steps implemented, the repo's E2E tests run and surfaced issues fixed, work committed, task finished.",
          "approvalGate": False},
-        {"name": "Code review", "agentName": "review-coordinator",
-         "prompt": "Spawn code-review specialists for {{featureTitle}} on branch {{branchName}}. "
-                   "Deliverable: consolidated report. Exit: every specialist reported.",
+        {"name": 'Code review', "agentName": 'review-coordinator',
+         "prompt": 'Spawn the code-review specialists for the implementation of {{featureTitle}} on branch {{branchName}}. Deliverable: a consolidated report with must-fix / should-fix items, attached to the task. Exit: every specialist reported and the consolidation is attached. Do not fix anything yourself.',
          "approvalGate": False},
-        {"name": "Apply review fixes", "agentName": "senior-dev",
-         "prompt": "Apply consolidated code-review fixes for {{featureTitle}} on branch {{branchName}}. "
-                   "Deliverable: committed fixes. Exit: must-fix resolved, E2E passing.",
+        {"name": 'Apply review fixes', "agentName": 'senior-dev',
+         "prompt": 'Apply the consolidated code-review fixes (must-fix, then should-fix) for {{featureTitle}} on branch {{branchName}}. Deliverable: committed fixes. Exit: must-fix items resolved, E2E re-run and passing, work committed, task finished.',
          "approvalGate": False},
-        {"name": "Librarian", "agentName": "librarian",
-         "prompt": "Update the internal wiki to reflect {{featureTitle}} on branch {{branchName}}. "
-                   "Deliverable: updated wiki pages. Exit: wiki updated.",
+        {"name": 'Librarian', "agentName": 'librarian',
+         "prompt": 'Update the internal wiki to reflect how the codebase actually works after {{featureTitle}} on branch {{branchName}}. Deliverable: wiki pages describing the post-change state. Exit: wiki updated, task finished. Do not change product code.',
          "approvalGate": False},
-        {"name": "Human PR review", "agentName": "human",
-         "prompt": "Review and merge the PR for {{featureTitle}} on branch {{branchName}}.",
+        {"name": 'Human PR review', "agentName": 'human',
+         "prompt": 'Review the PR for {{featureTitle}} on branch {{branchName}}; merge when satisfied.',
          "approvalGate": True},
     ]
 
 
 def bugfix_chain_steps() -> list[dict]:
     return [
-        {"name": "Implement fix", "agentName": "implementation-plan-executioner",
-         "prompt": "Implement the fix for {{featureTitle}} on branch {{branchName}}. Context: {{bugContext}}", "approvalGate": False},
-        {"name": "Plan", "agentName": "plan",
-         "prompt": "Turn the fix into a concrete plan for {{featureTitle}} on branch {{branchName}}.", "approvalGate": False},
-        {"name": "Plan review", "agentName": "review-coordinator",
-         "prompt": "Review the fix plan ({{featureTitle}}, branch {{branchName}}) and consolidate must-fix / should-fix.", "approvalGate": False},
-        {"name": "Apply review fixes", "agentName": "senior-dev",
-         "prompt": "Apply consolidated review fixes for {{featureTitle}} on branch {{branchName}}. Commit.", "approvalGate": False},
-        {"name": "E2E verification", "agentName": "implementation-plan-executioner",
-         "prompt": "Run E2E tests for {{featureTitle}} on branch {{branchName}}; fix failures; commit.", "approvalGate": False},
-        {"name": "Human merge", "agentName": "human",
-         "prompt": "Review and merge the bug fix for {{featureTitle}} on branch {{branchName}}.", "approvalGate": True},
+        {"name": 'Implement fix', "agentName": 'implementation-plan-executioner',
+         "prompt": 'Implement the fix for {{featureTitle}} on branch {{branchName}}.\nContext: {{bugContext}}',
+         "approvalGate": False},
+        {"name": 'Plan', "agentName": 'plan',
+         "prompt": 'Turn the fix into a concrete plan for {{featureTitle}} on branch {{branchName}}.',
+         "approvalGate": False},
+        {"name": 'Plan review', "agentName": 'review-coordinator',
+         "prompt": 'Review the fix plan ({{featureTitle}}, branch {{branchName}}) with the plan-review specialists; consolidate must-fix / should-fix.',
+         "approvalGate": False},
+        {"name": 'Apply review fixes', "agentName": 'senior-dev',
+         "prompt": 'Apply the consolidated review fixes for {{featureTitle}} on branch {{branchName}}. Commit.',
+         "approvalGate": False},
+        {"name": 'E2E verification', "agentName": 'implementation-plan-executioner',
+         "prompt": "Run the repo's existing E2E tests for {{featureTitle}} on branch {{branchName}}; fix what they surface; commit.",
+         "approvalGate": False},
+        {"name": 'Human merge', "agentName": 'human',
+         "prompt": 'Review and merge the bug fix for {{featureTitle}} on branch {{branchName}}.',
+         "approvalGate": True},
     ]

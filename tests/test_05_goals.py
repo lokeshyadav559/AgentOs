@@ -6,8 +6,8 @@ from tests.helpers import make_context, new_project, agent_by_name, wait_for
 
 
 @pytest.fixture
-async def ctx(tmp_path):
-    c = await make_context(tmp_path)
+async def ctx(tmp_path, monkeypatch):
+    c = await make_context(tmp_path, monkeypatch)
     yield c
     c["svc"].scheduler.stop()
 
@@ -38,6 +38,33 @@ async def test_approve_dod_starts_loop(ctx):
     approved = await ctx["svc"].goals.approve_dod(g["id"])
     assert approved["dodApproved"] is True
     assert approved["startedAt"] is not None
+
+
+@pytest.mark.asyncio
+async def test_goal_loop_builds_session_manifest(ctx):
+    """
+    Regression test: start_goal_loop() builds a session manifest from the
+    goal's definitionOfDone (list of {id, text, done} dicts persisted as
+    JSON — not ORM rows with a .text attribute). Awaiting the loop directly
+    (rather than only checking the goal's dodApproved flag, as
+    test_approve_dod_starts_loop does) surfaces manifest-building errors
+    that asyncio.ensure_future would otherwise swallow as an unretrieved
+    task exception.
+    """
+    p = await new_project(ctx)
+    g = await ctx["svc"].goals.create({
+        "projectId": p["id"],
+        "title": "test goal",
+        "spec": "do something\n- step one\n- step two",
+        "spendCapUsd": 5,
+    })
+    await ctx["svc"].goals.approve_dod(g["id"])
+    await ctx["svc"].sessions.start_goal_loop(g["id"])
+
+    sessions = await ctx["svc"].sessions.list(p["id"])
+    assert len(sessions) == 1
+    assert sessions[0]["goalId"] == g["id"]
+    assert sessions[0]["status"] in ("starting", "running", "destroyed", "failed")
 
 
 @pytest.mark.asyncio

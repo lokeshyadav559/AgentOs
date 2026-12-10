@@ -1,25 +1,48 @@
 """
 DeepSeek runner (BYOK, OpenAI-compatible API). Port of src/runners/deepseek.ts.
 Uses httpx for async HTTP; tool calls loop mirrors the TS implementation.
+
+Harness hardening (Fan et al., "An Empirical Study of Harness Design for
+Coding Agents", arXiv:2609.20804): this is the one hand-rolled ReAct loop
+in the codebase (the Claude cloud runner delegates its loop to the Agent
+SDK, which manages this itself), so it is the one that needs it. Two
+findings are applied, both to the fixed execution substrate rather than
+as new agent-facing options:
+- Stuck detection: a reminder after repeated identical tool calls, a hard
+  stop after a longer identical-failing streak. The paper runs this in
+  every condition it studies; cheap and uncontroversial.
+- Context management, tier T1 (elision only): stale tool-result bodies
+  are replaced with short stubs once the running transcript crosses a
+  token-budget threshold, which is what prevents the unbounded
+  `messages` list from blowing the context window on long tasks. See
+  context_management.py for the tier-choice rationale.
 """
 from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 
+from agentos.mcp.context import call_tool_logged, tool_index
 from agentos.mcp.index import servers_for_manifest
-from agentos.runners.base import Runner, RunnerHandle, SessionOutcome
+from agentos.runners.base import Runner, RunnerHandle, SessionOutcome, build_prompts
 from agentos.runners.models import estimate_deepseek_cost
+from agentos.runners.context_management import elide_stale_tool_results
+from agentos.runners.stuck_detection import StuckDetector
+
+# Soft budget: elide stale tool results once the transcript crosses this
+# many estimated tokens. 24k tokens leaves headroom under typical 32k-64k
+# context windows for worker-tier models before the hard provider limit.
+SOFT_CONTEXT_BUDGET_TOKENS = 24_000
 
 
 class _DeepSeekHandle(RunnerHandle):
     def __init__(self) -> None:
         self._done_fut: asyncio.Future[SessionOutcome] = asyncio.get_event_loop().create_future()
         self._runtime: Any = None
+        self._task: asyncio.Future | None = None
 
     @property
     def done(self):
@@ -32,20 +55,28 @@ class _DeepSeekHandle(RunnerHandle):
     async def destroy(self) -> None:
         if self._runtime:
             self._runtime.cancel_wait()
+        if self._task and not self._task.done():
+            self._task.cancel()  # stop the model loop, not just the inbox wait
 
 
 class DeepSeekRunner(Runner):
+    """OpenAI-compatible chat-completions loop. Serves DeepSeek (BYOK) and,
+    with kind="endpoint", any OpenAI-compatible gateway such as the
+    Ericsson-provided LLM endpoint (no price table → cost not tracked)."""
     kind = "deepseek"
 
-    def __init__(self, api_key: str, base_url: str = "https://api.deepseek.com") -> None:
+    def __init__(self, api_key: str, base_url: str = "https://api.deepseek.com", *,
+                 kind: str = "deepseek", model: str | None = None) -> None:
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
+        self.kind = kind
+        self._model = model  # overrides manifest.agent.model when set
 
     async def provision(self, *, session_id: str, manifest: Any, runtime: Any,
                         cwd: str, script: Any = None) -> _DeepSeekHandle:
         handle = _DeepSeekHandle()
         handle._runtime = runtime
-        asyncio.ensure_future(self._run(handle, session_id, manifest, runtime))
+        handle._task = asyncio.ensure_future(self._run(handle, session_id, manifest, runtime))
         return handle
 
     async def _run(self, handle: _DeepSeekHandle, session_id: str,
@@ -62,40 +93,37 @@ class DeepSeekRunner(Runner):
                 ))
 
     async def _invoke(self, session_id: str, manifest: Any, runtime: Any) -> SessionOutcome:
-        servers = servers_for_manifest(manifest.mcpConnections)
-        tools_schema = _build_tools_schema(servers)
-
-        system = f"{manifest.agent.foundationalPrompt}\n\n{manifest.agent.rolePrompt}"
-        if manifest.agent.skills:
-            skill_text = "\n\n".join(s["body"] for s in manifest.agent.skills if s.get("body"))
-            if skill_text:
-                system += f"\n\n## Skills\n{skill_text}"
-
-        user_msg = ""
-        if manifest.task:
-            user_msg = f"Task: {manifest.task.name}\n{manifest.task.description}"
-        elif manifest.goal:
-            user_msg = (
-                f"Goal: {manifest.goal.title}\n{manifest.goal.spec}\n"
-                f"Progress:\n{manifest.goal.progressLog or '(none)'}"
-            )
+        tools = tool_index(servers_for_manifest(manifest.mcpConnections))
+        tools_schema = [
+            {"type": "function", "function": {
+                "name": name, "description": tool.description, "parameters": tool.input_schema,
+            }}
+            for name, (_, tool) in tools.items()
+        ]
+        model = self._model or manifest.agent.model
+        system, user_msg = build_prompts(manifest)
 
         messages = [{"role": "user", "content": user_msg}]
         total_prompt_tokens = total_completion_tokens = 0
+        stuck = StuckDetector()
 
         async with httpx.AsyncClient(timeout=120) as client:
             for _ in range(50):  # max tool-call rounds
+                elided = elide_stale_tool_results(messages, soft_budget_tokens=SOFT_CONTEXT_BUDGET_TOKENS)
+                if elided is not messages:
+                    messages[:] = elided
+                payload = {
+                    "model": model,
+                    "messages": [{"role": "system", "content": system}, *messages],
+                    "max_tokens": 4096,
+                }
+                if tools_schema:  # some gateways reject "tools": null
+                    payload |= {"tools": tools_schema, "tool_choice": "auto"}
                 resp = await client.post(
                     f"{self._base_url}/v1/chat/completions",
                     headers={"Authorization": f"Bearer {self._api_key}",
                               "Content-Type": "application/json"},
-                    json={
-                        "model": manifest.agent.model,
-                        "messages": [{"role": "system", "content": system}, *messages],
-                        "tools": tools_schema if tools_schema else None,
-                        "tool_choice": "auto" if tools_schema else None,
-                        "max_tokens": 4096,
-                    },
+                    json=payload,
                 )
                 resp.raise_for_status()
                 data = resp.json()
@@ -111,60 +139,39 @@ class DeepSeekRunner(Runner):
                 if choice["finish_reason"] == "tool_calls":
                     for tc in msg.get("tool_calls", []):
                         fn = tc["function"]
-                        ts = datetime.now(timezone.utc).isoformat()
                         try:
-                            args = json.loads(fn.get("arguments", "{}"))
+                            args = json.loads(fn.get("arguments") or "{}")
                         except json.JSONDecodeError:
                             args = {}
-                        tool_output = None
-                        tool_error = None
-                        try:
-                            tool_output = await _dispatch_tool(servers, runtime, fn["name"], args)
-                        except Exception as e:
-                            tool_error = str(e)
-                        await runtime.record_tool_call({
-                            "ts": ts, "name": fn["name"], "input": args,
-                            "output": tool_output, "error": tool_error,
-                        })
+                        entry = tools.get(fn["name"])
+                        if entry:
+                            tool_output, tool_error = await call_tool_logged(
+                                runtime, entry[0], entry[1].name, args)
+                        else:
+                            tool_output, tool_error = None, f"unknown tool {fn['name']}"
+
+                        stuck_result = stuck.record(fn["name"], args, tool_error is not None)
+                        if stuck_result.should_stop:
+                            return SessionOutcome(
+                                status="failed", summary=None, cost_usd=None, commit_shas=[],
+                                error=f"stuck: repeated identical failing call to {fn['name']}",
+                            )
+
+                        tool_content = json.dumps(tool_output) if tool_output is not None else (tool_error or "")
+                        if stuck_result.reminder:
+                            tool_content = f"{tool_content}\n\n{stuck_result.reminder}"
                         messages.append({
                             "role": "tool",
                             "tool_call_id": tc["id"],
-                            "content": json.dumps(tool_output) if tool_output is not None else (tool_error or ""),
+                            "content": tool_content,
                         })
                     continue
 
                 # finish_reason == "stop" or other
                 summary = msg.get("content") or ""
-                cost = estimate_deepseek_cost(manifest.agent.model, total_prompt_tokens, total_completion_tokens)
+                cost = (estimate_deepseek_cost(model, total_prompt_tokens, total_completion_tokens)
+                        if self.kind == "deepseek" else None)
                 return SessionOutcome(status="ok", summary=summary[:500], cost_usd=cost, commit_shas=[])
 
         return SessionOutcome(status="failed", summary=None, cost_usd=None,
                                commit_shas=[], error="max tool-call rounds exceeded")
-
-
-def _build_tools_schema(servers) -> list[dict]:
-    tools = []
-    for server in servers:
-        for t in server.tools:
-            tools.append({
-                "type": "function",
-                "function": {
-                    "name": t.name.replace(".", "_"),
-                    "description": t.description,
-                    "parameters": {"type": "object", "properties": {}, "required": []},
-                },
-            })
-    return tools
-
-
-async def _dispatch_tool(servers, runtime, name: str, args: dict) -> Any:
-    # DeepSeek uses underscores; MCP uses dots
-    dot_name = name.replace("_", ".", 1)
-    for server in servers:
-        try:
-            return await server.call(runtime, dot_name, args)
-        except ValueError as e:
-            if "unknown tool" in str(e):
-                continue
-            raise
-    raise ValueError(f"unknown tool {name}")

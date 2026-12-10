@@ -35,24 +35,37 @@ definition-of-done item (round-robin fallback).
 ## Quickstart
 
 ```bash
-pnpm install
-pnpm build          # compile server + CLI (tsc)
-pnpm test           # acceptance suite (§22 of the blueprint)
+pip install -e ".[dev]"
+pytest                      # unit/regression suite
 
-pnpm start          # starts the control plane on http://127.0.0.1:3000
+cd apps/web && pnpm install && pnpm build && cd ../..   # compile the PWA once
+
+AGENTOS_DATA_DIR=./data python -m agentos.api.server    # control plane on http://127.0.0.1:3000
 ```
 
 The first run prints an **operator token** — that is your single-operator login
 for the UI (`http://127.0.0.1:3000`) and the CLI (`AGENTOS_TOKEN`).
 
-Without an API key the system runs in **demo/test mode**: sessions are
-driven by a deterministic simulated agent through the exact same in-process MCP
-servers, so every ACL, gate and inbox mechanic works end-to-end. Bring your own
-key to route real sessions:
+A real LLM backend is required to run any session. Pick one with
+`AGENTOS_LLM_BACKEND` (default `api`):
 
-- `ANTHROPIC_API_KEY` → Claude Agent SDK (cloud) for `claude-*` / planner models.
-- `DEEPSEEK_API_KEY` (optional `DEEPSEEK_BASE_URL`) → DeepSeek (cloud, BYOK) for
-  `deepseek-*` / worker models.
+| Backend | Use when | Settings |
+|---|---|---|
+| `api` (BYOK) | you have your own provider keys | `ANTHROPIC_API_KEY` → Claude (Strands) for `claude-*` / planner models; `DEEPSEEK_API_KEY` (optional `DEEPSEEK_BASE_URL`) → DeepSeek for `deepseek-*` / worker models |
+| `endpoint` | the Ericsson-provided LLM endpoint, or any OpenAI-compatible gateway | `AGENTOS_LLM_ENDPOINT_URL` (base URL; AgentOS calls `{url}/v1/chat/completions`), `AGENTOS_LLM_ENDPOINT_API_KEY` (sent as `Bearer`), optional `AGENTOS_LLM_ENDPOINT_MODEL` (overrides every agent's model) |
+| `kiro` | you are a developer with a Kiro subscription | `kiro-cli` on `PATH` (or `kiro-cli.exe` on WSL) and logged in (`kiro-cli login`). Optional: `AGENTOS_KIRO_MODEL` (an id from `kiro-cli chat --list-models`; unset → Kiro's default), `AGENTOS_KIRO_USD_PER_CREDIT` (enables cost tracking / goal spend caps), `AGENTOS_KIRO_CLI` |
+
+With `kiro`, each session runs `kiro-cli chat --no-interactive` in its work
+dir with a generated agent config whose only tools are the AgentOS MCP tools.
+Kiro reaches them at `{AGENTOS_PUBLIC_URL}/mcp` using a per-session bearer
+token that is revoked when the session ends. Kiro's built-in shell, file and
+sub-agent tools are not granted, so AgentOS grants remain the only way to
+cause side effects. Usage is billed to the logged-in Kiro account. Your
+global `~/.kiro` steering is still loaded into these sessions.
+
+Without a usable backend, a session fails immediately with a clear error
+(e.g. `deepseek model "deepseek-chat" requested but DEEPSEEK_API_KEY is not
+set`) instead of appearing to succeed — there is no simulated/demo runner.
 
 ```bash
 # CLI
@@ -73,11 +86,11 @@ agentos pull acme -o agentos.yml && agentos push acme agentos.yml
 | Goals / gauntlet loop: DoD draft + human approval, orchestrator after every session, spend / time / stuck-at-N rails | UI → Goals |
 | Inbox: text + multiple-choice questions, reply resumes the waiting session, web push | UI → Inbox |
 | Least privilege: per-agent MCP / repo / env / filesystem-folder / collaboration / network grants; default deny | UI → Agents, Environments, MCPs, Repos, Secrets |
-| Model-driven cloud routing (BYOK): `claude-*` → Anthropic, `deepseek-*` → DeepSeek, workers default to `deepseek-chat` | `DEEPSEEK_API_KEY` / `ANTHROPIC_API_KEY` · UI → Agents (model) · `src/runners/routing.ts` |
+| Model-driven cloud routing (BYOK): `claude-*` → Anthropic, `deepseek-*` → DeepSeek, workers default to `deepseek-chat`; or one deployment-wide backend (`endpoint` / `kiro`); `local` agents and cloud-busy routing use a local kiro-cli | `AGENTOS_LLM_BACKEND` · UI → Agents (model) · `agentos/runners/routing.py` |
 | Persistent filesystem (R2-style): folder ACLs with separate read/write/delete, file browser + editor | UI → Files · MCP `r2-fs` |
 | Webhook triggers (HMAC-signed) + cron automations | UI → Triggers, Automations · `POST /hooks/:id` |
 | Live session viewer (SSE tool-call stream) + persisted tool logs + global activity feed | UI → Sessions, Activity |
-| YAML-as-code (`agentos.yml`) with push/pull | `agentos push/pull` |
+| YAML-as-code (`agentos.yml`): push validates and applies agents / skills / environments / MCPs / repos / templates (upsert by name); pull renders live state, so pull after push is a no-op | `agentos push/pull` · `agentos/yaml_config` |
 | PWA: installable, mobile-responsive inbox, web push | served by the same server |
 
 ## Architecture
@@ -87,46 +100,45 @@ agentos pull acme -o agentos.yml && agentos push acme agentos.yml
     ▼
  AgentOS control plane (this repo)      ┌──────────────┐
    UI · API · CLI · YAML · webhooks     │ persistence  │
-   Kanban · Goals/orchestrator · Inbox  │ SQLite (drizzle) — Postgres-ready model
+   Kanban · Goals/orchestrator · Inbox  │ SQLite (SQLAlchemy) — Postgres-ready model
    Sessions · Scheduler · Secrets vault │ local blob dir (R2 stand-in, bucketKey)
     └───────────┬───────────────────────┴──────────────┘
                 ▼
-   Runner interface (§16): CloudClaudeRunner (Agent SDK, needs
-   ANTHROPIC_API_KEY) · DeepseekRunner (BYOK, needs DEEPSEEK_API_KEY) ·
-   LocalVmRunner (worker process) · SimulatedRunner (demo/test, same MCP servers)
+   Runner interface (§16): CloudClaudeRunner (Strands + Anthropic, needs
+   ANTHROPIC_API_KEY) · DeepSeekRunner (BYOK, or any OpenAI-compatible
+   endpoint, with harness hardening — stuck detection + context elision)
+   · KiroRunner (kiro-cli headless; also the "local" runner). No usable
+   backend → RunnerUnavailableError and the session fails immediately.
                 ▼
-   Ephemeral session: fresh work dir → clone granted repos → inject
-   listed env secrets → attach granted MCPs → run → commit if git-write
-   → DESTROY. Nothing survives except git commits and fs-MCP writes.
+   Ephemeral session: fresh work dir → clone granted repos (workspace
+   MCP: git-read = read-only, git-write = writable) → attach granted MCPs
+   → run → commit + push git-write mounts to agentos/session-<id> →
+   DESTROY (runner + work dir). Nothing survives except pushed commits and
+   fs-MCP writes. Sessions can be cancelled (POST /api/sessions/:id/cancel);
+   sessions orphaned by a server crash are marked failed at boot.
 ```
 
 **Environment adaptations (labeled in code, blueprint §3.4/§24):**
 
-- **SQLite + Drizzle** instead of Postgres + Prisma — same relationships/fields
-  (§19); swap `sqliteTable` → `pgTable` to move.
+- **SQLite + SQLAlchemy (async)** instead of Postgres + Prisma — same
+  relationships/fields (§19); swap the SQLite URL for a Postgres one to move.
 - **Local encrypted vault** (AES-256-GCM, `providerRef: local-vault://<id>`)
   instead of Google Secret Manager — never store raw tokens.
 - **Local blob dir** (with `bucketKey` columns) instead of Cloudflare R2 — swap
   `FileService` blob methods for an R2 client.
-- **Simulated runner** stands in for the cloud runner when no API key is
-  present; sessions are labeled accordingly.
 
 ## Development
 
 ```bash
-pnpm build          # tsc → dist/
-pnpm dev            # tsx watch server on :3000
-cd apps/web && pnpm dev   # Vite dev server on :5173, proxies /api
-pnpm test           # acceptance tests (test/*.test.ts) — all §22 items
-pnpm test:functional # boots the BUILT server + CLI and drives the live
-                     # HTTP surfaces (auth, task→inbox→done, webhook, goal
-                     # loop, YAML round trip) — the §22 manual-demo script,
-                     # automated via the simulated runner
+pip install -e ".[dev]"
+python -m agentos.api.server     # dev server on :3000
+cd apps/web && pnpm dev          # Vite dev server on :5173, proxies /api
+pytest                           # unit/regression suite (tests/test_*.py)
 ```
 
-CI (`.github/workflows/ci.yml`) runs these as staged jobs: `verify`
-(typecheck + acceptance tests) → `build` (artifacts) → `functional`
-(E2E against the built artifact) → `deploy` (only on `v*` tags).
+CI (`.github/workflows/ci.yml`) runs these as staged jobs: `verify` (pytest)
+→ `build-web` (compile the PWA) → `functional` (boots the server and checks
+`/api/health`) → `deploy` / `docker` (only on `v*` tags).
 
 ## Releases
 
@@ -138,9 +150,9 @@ pipeline's artifacts:
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-The bundle contains the compiled server + CLI + PWA web UI plus the run
-instructions (`RUNNING.md` inside the tarball): extract, `pnpm install --prod
---frozen-lockfile`, then `AGENTOS_DATA_DIR=./data node dist/api/server.js`.
+The bundle contains the Python server source + CLI + PWA web UI plus the run
+instructions (`RUNNING.md` inside the tarball): extract, `pip install
+--no-cache-dir .`, then `AGENTOS_DATA_DIR=./data python -m agentos.api.server`.
 
 ## Docker
 
@@ -155,16 +167,36 @@ docker logs agentos   # operator token printed at boot
 ```
 
 Data (SQLite DB, vault keys, blobs, work dirs) lives in the `/data` volume.
-The container runs as an unprivileged user. Pass your API keys with
-`-e ANTHROPIC_API_KEY=... -e DEEPSEEK_API_KEY=...` and pin the operator token
-with `-e AGENTOS_OPERATOR_TOKEN=...`.
+The container runs as an unprivileged user. Pass an LLM backend with e.g.
+`-e ANTHROPIC_API_KEY=... -e DEEPSEEK_API_KEY=...` or
+`-e AGENTOS_LLM_BACKEND=endpoint -e AGENTOS_LLM_ENDPOINT_URL=... -e AGENTOS_LLM_ENDPOINT_API_KEY=...`
+(the `kiro` backend needs a logged-in kiro-cli, so it is for local developer
+runs rather than the image). Pin the operator token with `-e AGENTOS_OPERATOR_TOKEN=...`.
 
 `AGENTOS_DATA_DIR` overrides the data directory (default `./data`).
 
+## Upgrading from the TypeScript version
+
+An existing data directory works as-is: same SQLite schema, data dir layout,
+operator token, vault key and encrypted secrets. Optional, idempotent data
+migrations (back up `data/agentos.db` first):
+
+```bash
+python -m agentos.db.migrate prompts    # refresh old seeded prompt text
+python -m agentos.db.migrate deepseek   # grok-4.6 placeholder workers → deepseek-chat
+```
+
 ## Blueprint conformance
 
-Phases 0–7 of §21 are implemented in order; §22's 14 acceptance items are
-covered by the test suite (`test/01-mvp … 08-orchestrator`). Unknowns/deferred
-items follow §23 (labeled, not faked). Build rules §24 are followed: least
-privilege is first-class, no extra chat products, no persisted containers, no
-raw cloud credentials in agent hands, reconstructed prompts labeled.
+Phases 0–7 of §21 are implemented. Unknowns/deferred items follow §23
+(labeled, not faked). Build rules §24 are followed: least privilege is
+first-class, no extra chat products, no persisted containers, no raw cloud
+credentials in agent hands, reconstructed prompts labeled.
+
+Known gaps:
+
+- No GitHub MCP server yet. Agents granted `github` simply don't get it.
+  Code work goes through cloned repos and the workspace MCP.
+- Agents have no shell, so they can't run a repo's tests. Environment
+  secrets (`envNames`) are listed in the manifest but not injected, because
+  nothing would consume them.

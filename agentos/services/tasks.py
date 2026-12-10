@@ -15,11 +15,7 @@ from agentos.db.models import (
 )
 
 
-class HttpError(Exception):
-    def __init__(self, status: int, message: str) -> None:
-        super().__init__(message)
-        self.status = status
-        self.message = message
+from agentos.errors import HttpError  # noqa: E402  (re-exported)
 
 
 def interpolate(template: str, vars: dict[str, str]) -> str:
@@ -71,7 +67,7 @@ class TaskService:
         return _row_to_dict(row)
 
     async def set_status(self, task_id: str, status: str, *,
-                         actor: str, agent_id: str | None = None,
+                         actor: str, agent_id: str | None = None, actor_name: str | None = None,
                          session_id: str | None = None, note: str | None = None) -> dict:
         async with get_session() as db:
             result = await db.execute(select(TaskRow).where(TaskRow.id == task_id))
@@ -83,10 +79,12 @@ class TaskService:
                     raise HttpError(403, "approval-gated task: only the human can mark this done")
                 if task.assignee_agent_id and agent_id and task.assignee_agent_id != agent_id:
                     raise HttpError(403, "task is assigned to another agent")
+            if status not in ("todo", "doing", "review", "done"):
+                raise HttpError(400, f"invalid status {status!r} (todo|doing|review|done)")
             activity = list(task.activity or [])
             activity.append({
                 "at": datetime.now(timezone.utc).isoformat(),
-                "actor": agent_id or actor,
+                "actor": actor_name or ("human" if actor == "human" else agent_id or actor),
                 "message": f"status → {status}" + (f" ({note})" if note else ""),
             })
             task.status = status

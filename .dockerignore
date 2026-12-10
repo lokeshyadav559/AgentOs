@@ -14,4 +14,8 @@ data-*
 *.swp
 .env
 .npmrc
-test
+tests
+.venv
+.tools
+**/__pycache__
+.pytest_cache

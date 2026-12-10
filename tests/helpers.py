@@ -1,6 +1,6 @@
 """
-Test harness: in-memory control plane with simulated runner (no API key),
-manual scheduler ticks, and a disposable data dir.
+Test harness: in-memory control plane with a fake runner (no API key, no
+network calls), manual scheduler ticks, and a disposable data dir.
 """
 import asyncio
 import shutil
@@ -12,8 +12,10 @@ import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 
+from tests.fakes import FakeRunner
 
-async def make_context(tmp_path: Path) -> dict:
+
+async def make_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch | None = None) -> dict:
     """Build a full services + FastAPI app wired to a temp data dir."""
     import os
     os.environ["AGENTOS_DATA_DIR"] = str(tmp_path)
@@ -41,6 +43,21 @@ async def make_context(tmp_path: Path) -> dict:
     services_holder = {"svc": svc}
     from agentos.api.app import create_app
     app = create_app(services_holder)
+
+    # Route every session to FakeRunner instead of production's real
+    # cloud/deepseek runners (which need live API keys). Production
+    # routing (agentos.runners.routing.choose_runner) never does this on
+    # its own — see RunnerUnavailableError. Pass a `monkeypatch` fixture to
+    # opt into this test-only wiring (restored automatically after the
+    # test finishes); omit it to exercise real production routing (e.g.
+    # to test the no-API-key failure path itself).
+    if monkeypatch is not None:
+        import agentos.runners.routing as routing_mod
+
+        def _fake_choose_runner(**kwargs):
+            return {"kind": "fake", "runner": FakeRunner(), "note": "test double"}
+
+        monkeypatch.setattr(routing_mod, "choose_runner", _fake_choose_runner)
 
     auth_headers = {"authorization": "Bearer test-operator-token"}
     return {"config": config, "svc": svc, "app": app, "auth": auth_headers}

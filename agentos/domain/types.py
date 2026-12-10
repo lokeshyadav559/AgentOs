@@ -92,6 +92,8 @@ class RunnerKind(str, Enum):
     cloud = "cloud"
     local = "local"
     deepseek = "deepseek"
+    endpoint = "endpoint"
+    kiro = "kiro"
 
 
 class InboxKind(str, Enum):

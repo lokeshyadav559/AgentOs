@@ -4,15 +4,18 @@ import asyncio
 import json
 import uuid
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from agentos.api.auth import clear_session_cookie, require_operator, set_session_cookie
 from agentos.config import load_config, safe_equal
+from agentos.errors import HttpError
 
 
 # ---------------------------------------------------------------------------
@@ -41,8 +44,23 @@ class AgentCreate(BaseModel):
     filesystemGrants: list[dict] = []
     collaborationList: list[str] = []
     environmentId: Optional[str] = None
-    runnerPreference: str = "inherit"
+    runnerPreference: Literal["cloud", "local", "inherit"] = "inherit"
     inboxAccess: bool = False
+
+class AgentUpdate(BaseModel):
+    """Partial update: only fields present in the body are changed."""
+    title: Optional[str] = None
+    model: Optional[str] = None
+    foundationalPrompt: Optional[str] = None
+    rolePrompt: Optional[str] = None
+    skillIds: Optional[list[str]] = None
+    mcpConnectionIds: Optional[list[str]] = None
+    repoAccess: Optional[list[dict]] = None
+    filesystemGrants: Optional[list[dict]] = None
+    collaborationList: Optional[list[str]] = None
+    environmentId: Optional[str] = None
+    runnerPreference: Optional[Literal["cloud", "local", "inherit"]] = None
+    inboxAccess: Optional[bool] = None
 
 class SkillCreate(BaseModel):
     name: str
@@ -96,7 +114,7 @@ class TaskCreate(BaseModel):
     chainIndex: Optional[int] = None
 
 class TaskPatch(BaseModel):
-    status: str
+    status: Literal["todo", "doing", "review", "done"]
     note: Optional[str] = None
 
 class TemplateInstantiate(BaseModel):
@@ -150,7 +168,40 @@ def create_app(services_holder: dict) -> FastAPI:
     services_holder is a dict with key "svc" set at startup (avoids import-time
     circular dependency with the lifespan).
     """
-    app = FastAPI(title="AgentOS", version="0.1.0")
+    # No public /docs, /redoc, /openapi.json: they bypass the operator auth wall.
+    app = FastAPI(title="AgentOS", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
+
+    # Expected failures get dedicated handlers (ExceptionMiddleware), so they
+    # return their status without being logged as unhandled 500s.
+    @app.exception_handler(HttpError)
+    async def http_error_handler(request: Request, exc: HttpError):
+        return JSONResponse({"error": exc.message}, status_code=exc.status)
+
+    @app.exception_handler(FileNotFoundError)
+    async def not_found_handler(request: Request, exc: FileNotFoundError):
+        return JSONResponse({"error": str(exc)}, status_code=404)
+
+    @app.exception_handler(PermissionError)
+    async def forbidden_handler(request: Request, exc: PermissionError):
+        return JSONResponse({"error": str(exc)}, status_code=403)
+
+    @app.exception_handler(ValueError)
+    async def bad_request_handler(request: Request, exc: ValueError):
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+    # The web client and CLI read `error` from every failure body (TS shape).
+    @app.exception_handler(StarletteHTTPException)
+    async def starlette_http_error(request: Request, exc: StarletteHTTPException):
+        return JSONResponse({"error": str(exc.detail)}, status_code=exc.status_code,
+                            headers=getattr(exc, "headers", None))
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        errs = exc.errors()
+        first = errs[0] if errs else {}
+        where = ".".join(str(p) for p in first.get("loc", []) if p != "body")
+        return JSONResponse({"error": f"invalid request: {where} {first.get('msg', '')}".strip(),
+                             "details": jsonable_encoder(errs)}, status_code=400)
 
     def svc():
         return services_holder["svc"]
@@ -169,7 +220,7 @@ def create_app(services_holder: dict) -> FastAPI:
         if not safe_equal(body.token, config.operator_token):
             raise HTTPException(401, "invalid operator token")
         resp = JSONResponse({"ok": True})
-        set_session_cookie(resp, config.operator_token)
+        set_session_cookie(resp, config.secret)
         return resp
 
     @app.post("/api/logout")
@@ -177,6 +228,12 @@ def create_app(services_holder: dict) -> FastAPI:
         resp = JSONResponse({"ok": True})
         clear_session_cookie(resp)
         return resp
+
+    # Per-session MCP endpoint for out-of-process agents (kiro-cli). Not
+    # operator-authed: each session presents its own short-lived bearer token.
+    from agentos.mcp.http import mcp_endpoint
+    app.add_api_route("/mcp", mcp_endpoint, methods=["POST", "GET", "DELETE"],
+                      include_in_schema=False)
 
     @app.get("/api/push/vapid")
     async def vapid():
@@ -188,8 +245,11 @@ def create_app(services_holder: dict) -> FastAPI:
         raw_body = await request.body()
         raw_text = raw_body.decode(errors="replace")
         sig = request.headers.get("x-agentos-signature") or request.headers.get("x-webhook-signature")
-        secret = await svc().triggers.get_secret(trigger_id)
-        if not svc().triggers.verify(secret, raw_text, sig):
+        try:
+            secret = await svc().triggers.get_secret(trigger_id)
+        except Exception:  # unknown trigger: don't reveal which ids exist
+            secret = None
+        if not secret or not svc().triggers.verify(secret, raw_text, sig):
             return JSONResponse({"error": "invalid signature"}, status_code=401)
         try:
             payload = json.loads(raw_text) if raw_text else {}
@@ -229,15 +289,27 @@ def create_app(services_holder: dict) -> FastAPI:
 
     @app.put("/api/projects/{project_id}/yaml", dependencies=[auth])
     async def set_yaml(project_id: str, body: YamlBody):
+        # Push = parse + validate + project into agents/skills/envs/mcps/repos/templates.
+        from agentos.yaml_config import YamlConfigError, parse_agentos_yaml, push_yaml
+        if not await svc().projects.get(project_id):
+            raise HTTPException(404, "project not found")
+        try:
+            doc = parse_agentos_yaml(body.yaml)
+        except YamlConfigError as e:
+            raise HTTPException(400, f"invalid agentos.yml: {e}") from e
+        await push_yaml(project_id, doc)
         await svc().projects.set_yaml(project_id, body.yaml)
+        await svc().activity.emit(project_id=project_id, type="system", actor="operator",
+                                  message="agentos.yml pushed")
         return {"ok": True}
 
     @app.get("/api/projects/{project_id}/yaml", dependencies=[auth])
     async def get_yaml(project_id: str):
-        p = await svc().projects.get(project_id)
-        if not p:
+        # Pull = render the live project state, so pull after push is a no-op.
+        from agentos.yaml_config import project_to_yaml, render_agentos_yaml
+        if not await svc().projects.get(project_id):
             raise HTTPException(404, "project not found")
-        return {"yaml": p.get("yaml") or ""}
+        return {"yaml": render_agentos_yaml(await project_to_yaml(project_id))}
 
     # Agents
     @app.get("/api/projects/{project_id}/agents", dependencies=[auth])
@@ -274,7 +346,7 @@ def create_app(services_holder: dict) -> FastAPI:
         return JSONResponse(_agent_dict(row), status_code=201)
 
     @app.put("/api/projects/{project_id}/agents/{name}", dependencies=[auth])
-    async def update_agent(project_id: str, name: str, body: AgentCreate):
+    async def update_agent(project_id: str, name: str, body: AgentUpdate):
         from agentos.db.models import Agent as AgentRow
         from agentos.db.client import get_session
         from sqlalchemy import select, and_
@@ -285,7 +357,7 @@ def create_app(services_holder: dict) -> FastAPI:
             row = result.scalar_one_or_none()
             if not row:
                 raise HTTPException(404, "agent not found")
-            for field, val in body.model_dump(exclude_none=True).items():
+            for field, val in body.model_dump(exclude_unset=True).items():
                 col = _camel_to_snake(field)
                 if hasattr(row, col):
                     setattr(row, col, val)
@@ -556,6 +628,11 @@ def create_app(services_holder: dict) -> FastAPI:
             raise HTTPException(404, "session not found")
         return s
 
+    @app.post("/api/sessions/{session_id}/cancel", dependencies=[auth])
+    async def cancel_session(session_id: str):
+        await svc().sessions.cancel(session_id)
+        return {"ok": True}
+
     @app.get("/api/sessions/{session_id}/live", dependencies=[auth])
     async def session_live(session_id: str):
         s = await svc().sessions.get(session_id)
@@ -658,6 +735,9 @@ def create_app(services_holder: dict) -> FastAPI:
             "localRunnerEnabled": config.local_runner_enabled,
             "hasApiKey": bool(config.anthropic_api_key),
             "hasDeepseekKey": bool(config.deepseek_api_key),
+            "llmBackend": config.llm_backend,
+            "hasEndpoint": bool(config.llm_endpoint_url and config.llm_endpoint_api_key),
+            "kiroModel": config.kiro_model,
             "cloudBusy": svc().scheduler.is_cloud_busy(),
             "port": config.port,
             "publicUrl": config.public_url,
@@ -673,12 +753,35 @@ def create_app(services_holder: dict) -> FastAPI:
         await svc().scheduler.tick()
         return {"ok": True}
 
-    # Serve compiled React SPA (if present)
-    web_dist = Path(__file__).parent.parent.parent / "apps" / "web" / "dist"
-    if web_dist.exists():
-        app.mount("/", StaticFiles(directory=str(web_dist), html=True), name="static")
+    # Serve the compiled React SPA (if present), with index.html fallback for
+    # client-side routes. Looks in AGENTOS_WEB_DIR, the repo build, then the
+    # release bundle's ./web-dist.
+    import os
+    candidates = [os.environ.get("AGENTOS_WEB_DIR"),
+                  Path(__file__).parent.parent.parent / "apps" / "web" / "dist",
+                  Path.cwd() / "web-dist"]
+    web_dist = next((Path(c).resolve() for c in candidates if c and (Path(c) / "index.html").exists()), None)
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def spa(full_path: str):
+        if full_path.startswith(("api/", "hooks/", "mcp")):
+            raise HTTPException(404, "not found")
+        if not web_dist:
+            return HTMLResponse(_NO_WEB_HTML)
+        target = (web_dist / full_path).resolve()
+        if full_path and target.is_file() and target.is_relative_to(web_dist):
+            return FileResponse(target)
+        return FileResponse(web_dist / "index.html")
 
     return app
+
+
+_NO_WEB_HTML = """<!doctype html><html><head><meta charset="utf-8"><title>AgentOS</title></head>
+<body style="font-family:system-ui;background:#111318;color:#e7e9ee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
+<div style="max-width:520px"><h1 style="color:#6ee7b7">AgentOS control plane is running</h1>
+<p>The API is live, but the web UI has not been built yet:</p>
+<pre style="background:#181b22;padding:12px;border-radius:8px">cd apps/web &amp;&amp; pnpm install &amp;&amp; pnpm build</pre>
+<p>Then restart the server. API health: <a href="/api/health">/api/health</a></p></div></body></html>"""
 
 
 # ---------------------------------------------------------------------------

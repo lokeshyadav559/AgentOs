@@ -1,15 +1,40 @@
 from __future__ import annotations
 """
-Scheduler: fires scheduled/recurring tasks and cron automations. Port of src/services/scheduler.ts.
-Uses APScheduler for the tick loop instead of setInterval.
+Scheduler: fires scheduled/recurring tasks and cron automations. Port of
+src/services/scheduler.ts. A plain asyncio tick loop; `now` is injectable so
+tests can drive cron on a fake clock.
 """
 import asyncio
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Callable
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
 from agentos.db.client import get_session
-from agentos.db.models import Agent as AgentRow, Automation as AutomationRow, Task as TaskRow, TaskTemplate as TaskTemplateRow
+from agentos.db.models import Agent as AgentRow, Automation as AutomationRow, Task as TaskRow
+from agentos.errors import HttpError
+
+
+def _in_tz(now_utc: datetime, tz: str | None) -> datetime:
+    """Wall-clock time in `tz` (IANA name or UTC±HH[:MM]); UTC when unset/unknown."""
+    if not tz or tz.upper() in ("UTC", "Z"):
+        return now_utc
+    m = re.fullmatch(r"(?:UTC|GMT)([+-])(\d{1,2})(?::?(\d{2}))?", tz.strip(), re.I)
+    if m:
+        delta = timedelta(hours=int(m.group(2)), minutes=int(m.group(3) or 0))
+        return now_utc.astimezone(timezone(delta if m.group(1) == "+" else -delta))
+    try:
+        return now_utc.astimezone(ZoneInfo(tz))
+    except Exception:
+        return now_utc
+
+
+def _parse_instant(value: str) -> datetime:
+    """ISO timestamp → aware datetime (naive values are taken as UTC)."""
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def _cron_matches(expr: str, date: datetime) -> bool:
@@ -44,14 +69,17 @@ def _cron_matches(expr: str, date: datetime) -> bool:
         and date.hour in parse_field(hour, 0, 23)
         and date.day in parse_field(dom, 1, 31)
         and date.month in parse_field(month, 1, 12)
-        and date.weekday() in parse_field(dow, 0, 6)  # 0=Mon in Python; cron 0=Sun — approximate
+        # cron: 0 (or 7) = Sunday; Python weekday(): 0 = Monday
+        and (date.weekday() + 1) % 7 in {v % 7 for v in parse_field(dow, 0, 7)}
     )
 
 
 class SchedulerService:
-    def __init__(self, services: object, interval_ms: int = 1000) -> None:
+    def __init__(self, services: object, interval_ms: int = 1000,
+                 now: Callable[[], datetime] | None = None) -> None:
         self._svc = services
         self._interval = interval_ms / 1000
+        self._now = now or (lambda: datetime.now(timezone.utc))
         self._cloud_busy = False
         self._ticking = False
         self._due_marked: set[str] = set()
@@ -98,7 +126,7 @@ class SchedulerService:
             self._ticking = False
 
     async def _dispatch_due_tasks(self) -> None:
-        now = datetime.now(timezone.utc)
+        now = self._now()
         async with get_session() as db:
             result = await db.execute(select(TaskRow))
             all_tasks = result.scalars().all()
@@ -139,12 +167,29 @@ class SchedulerService:
                     continue
 
             due = False
-            if row.schedule_kind == "now":
-                due = True
-            elif row.schedule_kind == "at" and row.run_at:
-                due = now >= datetime.fromisoformat(row.run_at)
-            elif row.schedule_kind == "cron" and row.cron:
-                due = _cron_matches(row.cron, now)
+            try:
+                # One-shot tasks fire only if they never ran: a task left todo by a
+                # cancelled/blocked/manual session is re-run by the operator, not here.
+                if row.schedule_kind in ("now", "at") and row.session_ids:
+                    continue
+                if row.schedule_kind == "now":
+                    due = True
+                elif row.schedule_kind == "at" and row.run_at:
+                    due = now >= _parse_instant(row.run_at)
+                elif row.schedule_kind == "cron" and row.cron:
+                    # Once per matching minute: a fast run must not re-fire in the same minute.
+                    minute = now.strftime("%Y-%m-%dT%H:%M")
+                    due = (self._last_fires.get(f"task:{row.id}") != minute
+                           and _cron_matches(row.cron, _in_tz(now, row.timezone)))
+                    if due:
+                        self._last_fires[f"task:{row.id}"] = minute
+            except ValueError as e:  # a bad schedule must not abort the whole tick
+                await self._svc.activity.emit(  # type: ignore[attr-defined]
+                    project_id=row.project_id, type="task", actor="scheduler",
+                    message=f'task "{row.name}" has an invalid schedule: {e}', task_id=row.id,
+                )
+                self._due_marked.add(row.id)
+                continue
 
             if not due:
                 continue
@@ -152,20 +197,27 @@ class SchedulerService:
                 self._due_marked.add(row.id)
 
             try:
+                session = await self._svc.sessions.request(  # type: ignore[attr-defined]
+                    project_id=row.project_id, agent_id=row.assignee_agent_id, task_id=row.id
+                )
                 await self._svc.activity.emit(  # type: ignore[attr-defined]
                     project_id=row.project_id, type="task", actor="scheduler",
                     message=f'dispatching task "{row.name}" to agent', task_id=row.id,
                 )
-                session = await self._svc.sessions.request(  # type: ignore[attr-defined]
-                    project_id=row.project_id, agent_id=row.assignee_agent_id, task_id=row.id
-                )
                 asyncio.ensure_future(self._start_session(session["id"], row.project_id, row.id, row.name))
+            except HttpError as e:
+                if e.status == 409:  # a manual run / webhook already has it in flight
+                    continue
+                await self._dispatch_failed(row, e)
             except Exception as e:
-                self._due_marked.discard(row.id)
-                await self._svc.activity.emit(  # type: ignore[attr-defined]
-                    project_id=row.project_id, type="task", actor="scheduler",
-                    message=f"dispatch failed: {e}", task_id=row.id,
-                )
+                await self._dispatch_failed(row, e)
+
+    async def _dispatch_failed(self, row, e: Exception) -> None:
+        self._due_marked.discard(row.id)
+        await self._svc.activity.emit(  # type: ignore[attr-defined]
+            project_id=row.project_id, type="task", actor="scheduler",
+            message=f"dispatch failed: {e}", task_id=row.id,
+        )
 
     async def _start_session(self, session_id: str, project_id: str, task_id: str, task_name: str) -> None:
         try:
@@ -177,13 +229,17 @@ class SchedulerService:
             )
 
     async def _fire_automations(self) -> None:
-        now = datetime.now(timezone.utc)
+        now = self._now()
         async with get_session() as db:
             result = await db.execute(select(AutomationRow))
             autos = result.scalars().all()
 
         for a in autos:
-            if not a.cron or not _cron_matches(a.cron, now):
+            try:
+                matches = bool(a.cron) and _cron_matches(a.cron, _in_tz(now, a.timezone))
+            except ValueError:
+                matches = False
+            if not matches:
                 continue
             key = f"{now.year}-{now.month}-{now.day}-{now.hour}-{now.minute}"
             if self._last_fires.get(a.id) == key:
@@ -208,7 +264,7 @@ class SchedulerService:
             if not agent:
                 raise ValueError(f"automation agent missing: {a.agent_id}")
 
-        now = datetime.now(timezone.utc).isoformat()
+        now = self._now().isoformat()
         if a.task_template_id:
             chain = await self._svc.tasks.instantiate_template(  # type: ignore[attr-defined]
                 a.project_id, a.task_template_id,

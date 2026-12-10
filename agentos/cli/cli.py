@@ -24,6 +24,13 @@ app.add_typer(agent_app, name="agent")
 app.add_typer(skill_app, name="skill")
 
 
+@app.command("help")
+def help_cmd(ctx: typer.Context):
+    """Show this help."""
+    typer.echo(ctx.parent.get_help() if ctx.parent else "")
+    typer.echo("\nEnvironment: AGENTOS_URL (default http://127.0.0.1:3000), AGENTOS_TOKEN.")
+
+
 def _base_url() -> str:
     return os.environ.get("AGENTOS_URL", "http://127.0.0.1:3000").rstrip("/")
 
@@ -44,19 +51,23 @@ def _req(method: str, path: str, body: dict | None = None) -> dict:
             content=json.dumps(body) if body is not None else None,
             timeout=30,
         )
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError:
+            data = {}
         if not resp.is_success:
-            typer.echo(f"Error: {method} {path}: {data.get('detail') or data.get('error') or resp.status_code}", err=True)
+            msg = data.get("error") or data.get("detail") if isinstance(data, dict) else None
+            typer.echo(f"agentos: {method} {path}: {msg or resp.status_code}", err=True)
             raise typer.Exit(1)
         return data
     except httpx.ConnectError:
-        typer.echo(f"Error: cannot connect to {_base_url()} — is the server running?", err=True)
+        typer.echo(f"agentos: cannot connect to {_base_url()} — is the server running?", err=True)
         raise typer.Exit(1)
 
 
 def _resolve_project(project_slug_or_id: str) -> dict:
     projects = _req("GET", "/api/projects")
-    match = next((p for p in projects if p["id"] == project_slug_or_id or p["slug"] == project_slug_or_id), None)
+    match = next((p for p in projects if project_slug_or_id in (p["id"], p["slug"], p["name"])), None)
     if not match:
         typer.echo(f"Error: project '{project_slug_or_id}' not found", err=True)
         raise typer.Exit(1)
@@ -115,11 +126,7 @@ def task_create(
         if not tpl:
             typer.echo(f"Error: template '{template}' not found", err=True)
             raise typer.Exit(1)
-        variables = {}
-        if branch:
-            variables["branchName"] = branch
-        if feature:
-            variables["featureTitle"] = feature
+        variables = {"branchName": branch or "agentos", "featureTitle": feature or name}
         chain = _req("POST", f"/api/projects/{p['id']}/templates/{tpl['id']}/instantiate",
                      {"variables": variables})
         typer.echo(f"template '{template}' instantiated → {len(chain)} tasks")
@@ -275,9 +282,9 @@ def pull(
     yaml_text = data.get("yaml", "")
     if output:
         Path(output).write_text(yaml_text)
-        typer.echo(f"pulled → {output}")
+        typer.echo(f"pulled project '{p['slug']}' → {output}")
     else:
-        typer.echo(yaml_text)
+        sys.stdout.write(yaml_text)  # byte-exact, so `pull > f && push f` round-trips
 
 
 if __name__ == "__main__":

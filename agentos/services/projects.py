@@ -17,11 +17,7 @@ from agentos.db.models import (
 )
 
 
-class HttpError(Exception):
-    def __init__(self, status: int, message: str) -> None:
-        super().__init__(message)
-        self.status = status
-        self.message = message
+from agentos.errors import HttpError  # noqa: E402  (re-exported)
 
 
 def slugify(name: str) -> str:
@@ -104,7 +100,7 @@ class ProjectService:
                 id=str(uuid.uuid4()),
                 project_id=project_id,
                 name="bugfix-chain",
-                description="Post-approval bug fix chain: implement → plan → plan review → fix → E2E → human merge.",
+                description='Post-approval bug fix chain (blueprint §10/§14): implement → plan → plan review → apply fixes → E2E → human merge.',
                 variables=["branchName", "featureTitle", "bugContext"],
                 steps=bugfix_chain_steps(),
             ))

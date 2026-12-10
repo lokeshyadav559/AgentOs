@@ -1,6 +1,6 @@
 from __future__ import annotations
 """AgentOS MCP server. Port of src/mcp/agentos.ts."""
-from agentos.mcp.context import McpServer, McpTool, create_mcp_server
+from agentos.mcp.context import STR, McpServer, McpTool, create_mcp_server, schema
 from agentos.acl.grants import check_fs_op
 
 
@@ -33,7 +33,8 @@ def create_agentos_mcp_server() -> McpServer:
             raise ValueError("this session has no task")
         task = await rt.services.tasks.set_status(
             task_id, args["status"],
-            actor="agent", agent_id=rt.manifest.agent.id, session_id=rt.session_id,
+            actor="agent", agent_id=rt.manifest.agent.id, actor_name=rt.manifest.agent.name,
+            session_id=rt.session_id,
         )
         return {"ok": True, "status": task["status"], "approvalGate": task["approvalGate"]}
 
@@ -112,12 +113,19 @@ def create_agentos_mcp_server() -> McpServer:
 
     return create_mcp_server("agentos", [
         McpTool("tasks.current", "Read the current task.", tasks_current),
-        McpTool("tasks.append_activity", "Append a progress note to the current task's activity log.", tasks_append_activity),
-        McpTool("tasks.set_status", "Move the current task status (todo/doing/review/done). Gated tasks cannot be set to done by agents.", tasks_set_status),
-        McpTool("tasks.attach", "Attach a file by virtual path to the current task.", tasks_attach),
-        McpTool("collaborators.spawn", "Spawn a collaborator subtask (collaboration list enforced).", collaborators_spawn),
+        McpTool("tasks.append_activity", "Append a progress note to the current task's activity log.",
+                tasks_append_activity, schema(("message",), message=STR)),
+        McpTool("tasks.set_status", "Move the current task status (todo/doing/review/done). Gated tasks cannot be set to done by agents.",
+                tasks_set_status,
+                schema(("status",), status={"type": "string", "enum": ["todo", "doing", "review", "done"]})),
+        McpTool("tasks.attach", "Attach a file by virtual path to the current task.", tasks_attach,
+                schema(("filePath",), filePath=STR)),
+        McpTool("collaborators.spawn", "Spawn a collaborator subtask (collaboration list enforced).",
+                collaborators_spawn, schema(("agentName", "brief"), agentName=STR, brief=STR)),
         McpTool("goals.current", "Read the goal context for this session.", goals_current),
-        McpTool("goals.append_progress", "Append to the goal's progress log.", goals_append_progress),
-        McpTool("goals.complete_dod_item", "Mark one DoD item done after verifying it.", goals_complete_dod_item),
+        McpTool("goals.append_progress", "Append to the goal's progress log.", goals_append_progress,
+                schema(("entry",), entry=STR)),
+        McpTool("goals.complete_dod_item", "Mark one DoD item done after verifying it.",
+                goals_complete_dod_item, schema(("item",), item=STR)),
         McpTool("projects.meta", "Read project metadata (name, slug).", projects_meta),
     ])

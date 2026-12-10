@@ -9,10 +9,12 @@ from typing import Any, Callable, Optional
 
 class McpRuntime:
     def __init__(self, *, session_id: str, manifest: Any, services: Any,
-                 on_tool_call: Callable, on_status: Callable) -> None:
+                 on_tool_call: Callable, on_status: Callable,
+                 mounts: Optional[list[dict]] = None) -> None:
         self.session_id = session_id
         self.manifest = manifest
         self.services = services
+        self.mounts = mounts or []  # cloned repos: {mountPath, permissions, dir}
         self._on_tool_call = on_tool_call
         self._on_status = on_status
         self._answer: Optional[dict] = None
@@ -22,11 +24,25 @@ class McpRuntime:
     async def record_tool_call(self, entry: dict) -> None:
         await self._on_tool_call(self.session_id, entry)
 
+    async def _tell_human(self, verb: str, push_title: str, message: dict) -> None:
+        m = self.manifest
+        text = (message.get("body") or "")[:120]
+        await self.services.activity.emit(
+            project_id=m.projectId, type="inbox", actor=m.agent.name,
+            message=f"{verb} the human: {text}", session_id=self.session_id,
+            task_id=m.task.id if m.task else None, goal_id=m.goal.id if m.goal else None,
+        )
+        try:
+            await self.services.push.notify(push_title, f"{m.agent.name}: {text}", "/inbox")
+        except Exception:
+            pass  # a push outage must never break the session
+
     async def on_inbox_question(self, message: dict) -> None:
         await self._on_status(self.session_id, "waiting-inbox")
+        await self._tell_human("asked", "AgentOS needs you", message)
 
     async def on_inbox_note(self, message: dict) -> None:
-        pass  # fire-and-forget; session keeps running
+        await self._tell_human("messaged", "AgentOS message", message)  # session keeps running
 
     async def spawn_collaborator(self, agent_name: str, brief: str) -> dict:
         list_ = self.manifest.collaborationList
@@ -57,13 +73,23 @@ class McpRuntime:
     def answer(self) -> Optional[dict]:
         return self._answer
 
-    async def wait_for_answer(self) -> Optional[dict]:
-        self._answer_event.clear()
+    def expect_answer(self) -> None:
+        """Drop any stale reply; call before posting a question."""
         self._answer = None
+        self._answer_event.clear()
+
+    async def wait_for_answer(self) -> Optional[dict]:
+        # No clear() here: a reply that lands between posting the question
+        # and this await must not be lost (expect_answer() resets instead).
         await self._answer_event.wait()
+        self._answer_event.clear()
+        answer, self._answer = self._answer, None
         if self._cancelled:
             return None
-        return self._answer
+        return answer
+
+    async def on_inbox_answered(self) -> None:
+        await self._on_status(self.session_id, "running")
 
     def inject_answer(self, answer: dict) -> None:
         self._answer = answer
@@ -85,6 +111,8 @@ class McpServer:
         tool = self._by_name.get(tool_name)
         if not tool:
             raise ValueError(f"unknown tool {self.name}.{tool_name}")
+        if rt._cancelled:
+            raise PermissionError("session was cancelled")
         # Network wall
         from agentos.acl.grants import network_allowed
         for host in self.network_hosts:
@@ -98,11 +126,43 @@ class McpServer:
         return [{"name": t.name, "description": t.description} for t in self.tools]
 
 
+def schema(required: tuple[str, ...] = (), **props: dict) -> dict:
+    """Compact JSON-Schema object builder for tool inputs."""
+    return {"type": "object", "properties": props, "required": list(required)}
+
+
+STR = {"type": "string"}
+
+
 class McpTool:
-    def __init__(self, name: str, description: str, handler: Callable) -> None:
+    def __init__(self, name: str, description: str, handler: Callable,
+                 input_schema: Optional[dict] = None) -> None:
         self.name = name
         self.description = description
         self.handler = handler
+        self.input_schema = input_schema or schema()
+
+
+def tool_index(servers: list[McpServer]) -> dict[str, tuple[McpServer, McpTool]]:
+    """Wire-safe tool names (dots → underscores, as model APIs and MCP
+    clients require) mapped back to their server and tool."""
+    return {t.name.replace(".", "_"): (s, t) for s in servers for t in s.tools}
+
+
+async def call_tool_logged(rt: McpRuntime, server: McpServer, tool_name: str,
+                           args: Any) -> tuple[Any, Optional[str]]:
+    """Call a tool through the ACL'd server and append it to the session's
+    tool-call log. Returns (output, error)."""
+    from datetime import datetime, timezone
+    ts = datetime.now(timezone.utc).isoformat()
+    output, error = None, None
+    try:
+        output = await server.call(rt, tool_name, args or {})
+    except Exception as e:
+        error = str(e)
+    await rt.record_tool_call({"ts": ts, "name": tool_name, "input": args or {},
+                               "output": output, "error": error})
+    return output, error
 
 
 def create_mcp_server(name: str, tools: list[McpTool], network_hosts: list[str] = None) -> McpServer:
