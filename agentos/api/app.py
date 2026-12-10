@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Streamin
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from agentos import __version__
 from agentos.api.auth import clear_session_cookie, require_operator, set_session_cookie
 from agentos.config import load_config, safe_equal
 from agentos.errors import HttpError
@@ -169,7 +170,7 @@ def create_app(services_holder: dict) -> FastAPI:
     circular dependency with the lifespan).
     """
     # No public /docs, /redoc, /openapi.json: they bypass the operator auth wall.
-    app = FastAPI(title="AgentOS", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="AgentOS", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
 
     # Expected failures get dedicated handlers (ExceptionMiddleware), so they
     # return their status without being logged as unhandled 500s.
@@ -212,7 +213,7 @@ def create_app(services_holder: dict) -> FastAPI:
 
     @app.get("/api/health")
     async def health():
-        return {"ok": True, "version": "0.1.0"}
+        return {"ok": True, "version": __version__}
 
     @app.post("/api/login")
     async def login(body: LoginBody, response: Response):

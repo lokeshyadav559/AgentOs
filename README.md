@@ -142,12 +142,12 @@ CI (`.github/workflows/ci.yml`) runs these as staged jobs: `verify` (pytest)
 
 ## Releases
 
-Pushing a version tag (`v0.1.0`) makes CI publish a **GitHub Release** with a
+Pushing a version tag (`v2.0.0`) makes CI publish a **GitHub Release** with a
 runnable bundle `agentos-<version>.tar.gz` (+ sha256) built from the staged
 pipeline's artifacts:
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v2.0.0 && git push origin v2.0.0
 ```
 
 The bundle contains the Python server source + CLI + PWA web UI plus the run
@@ -159,10 +159,10 @@ instructions (`RUNNING.md` inside the tarball): extract, `pip install
 Prebuilt images are published to GHCR on version tags:
 
 ```bash
-docker pull ghcr.io/lokeshyadav559/agentos:v0.1.0
+docker pull ghcr.io/lokeshyadav559/agentos:v2.0.0
 docker run -d --name agentos -p 3000:3000 \
   -v agentos-data:/data \
-  ghcr.io/lokeshyadav559/agentos:v0.1.0
+  ghcr.io/lokeshyadav559/agentos:v2.0.0
 docker logs agentos   # operator token printed at boot
 ```
 
