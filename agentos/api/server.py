@@ -48,6 +48,12 @@ def build_app() -> FastAPI:
         init_engine(config.db_path)
         await create_tables()
 
+        # Existing projects pick up new default prompts/skills (untouched defaults only).
+        from agentos.db.migrate import run as upgrade_catalog
+        stats = await asyncio.to_thread(upgrade_catalog, config.db_path)
+        if any(stats.values()):
+            print(f"AgentOS catalog upgraded: {stats}")
+
         from agentos.services.registry import build_services
         svc = await build_services(config)
         services_holder["svc"] = svc

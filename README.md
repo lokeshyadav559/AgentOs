@@ -86,6 +86,8 @@ agentos pull acme -o agentos.yml && agentos push acme agentos.yml
 | Goals / gauntlet loop: DoD draft + human approval, orchestrator after every session, spend / time / stuck-at-N rails | UI → Goals |
 | Inbox: text + multiple-choice questions, reply resumes the waiting session, web push | UI → Inbox |
 | Least privilege: per-agent MCP / repo / env / filesystem-folder / collaboration / network grants; default deny | UI → Agents, Environments, MCPs, Repos, Secrets |
+| Skills: 8 seeded playbooks (`plan-mode`, `spec-template`, `review-report`, `code-change`, `root-cause`, `wiki-page`, `support-triage`, `linkedin-post`), each wired to the agents that use it and injected into their system prompt | UI → Skills · `agentos/prompts/prompts.py` |
+| Collaboration: `collaborators.spawn` runs a listed agent as a parallel subtask; `collaborators.wait` returns its summary and attached reports (the review coordinator fans out to its 4 reviewers and consolidates) | MCP `agentos` |
 | Model-driven cloud routing (BYOK): `claude-*` → Anthropic, `deepseek-*` → DeepSeek, workers default to `deepseek-chat`; or one deployment-wide backend (`endpoint` / `kiro`); `local` agents and cloud-busy routing use a local kiro-cli | `AGENTOS_LLM_BACKEND` · UI → Agents (model) · `agentos/runners/routing.py` |
 | Persistent filesystem (R2-style): folder ACLs with separate read/write/delete, file browser + editor | UI → Files · MCP `r2-fs` |
 | Webhook triggers (HMAC-signed) + cron automations | UI → Triggers, Automations · `POST /hooks/:id` |
@@ -178,8 +180,15 @@ runs rather than the image). Pin the operator token with `-e AGENTOS_OPERATOR_TO
 ## Upgrading from the TypeScript version
 
 An existing data directory works as-is: same SQLite schema, data dir layout,
-operator token, vault key and encrypted secrets. Optional, idempotent data
-migrations (back up `data/agentos.db` first):
+operator token, vault key and encrypted secrets.
+
+At every start the server upgrades the project catalog in place: prompts
+and skill bodies still equal to an earlier shipped default get the current
+text, and missing default skills are added and wired to untouched default
+agents. Anything you edited is left alone (`python -m agentos.db.migrate
+catalog` runs the same step by hand).
+
+Optional, idempotent TS-era migrations (back up `data/agentos.db` first):
 
 ```bash
 python -m agentos.db.migrate prompts    # refresh old seeded prompt text

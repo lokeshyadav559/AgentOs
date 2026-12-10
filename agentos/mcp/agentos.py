@@ -78,6 +78,9 @@ def create_agentos_mcp_server() -> McpServer:
         task = await rt.spawn_collaborator(args["agentName"], args["brief"])
         return {"ok": True, "taskId": task["id"], "name": task["name"]}
 
+    async def collaborators_wait(rt, args):
+        return await rt.wait_for_collaborator(args["taskId"])
+
     async def goals_current(rt, args):
         if not rt.manifest.goal:
             return {"goal": None}
@@ -120,8 +123,15 @@ def create_agentos_mcp_server() -> McpServer:
                 schema(("status",), status={"type": "string", "enum": ["todo", "doing", "review", "done"]})),
         McpTool("tasks.attach", "Attach a file by virtual path to the current task.", tasks_attach,
                 schema(("filePath",), filePath=STR)),
-        McpTool("collaborators.spawn", "Spawn a collaborator subtask (collaboration list enforced).",
+        McpTool("collaborators.spawn",
+                "Spawn a collaborator subtask (collaboration list enforced). It runs in its own session, "
+                "in parallel; returns its taskId immediately. Spawn every collaborator you need first, "
+                "then collect each with collaborators.wait.",
                 collaborators_spawn, schema(("agentName", "brief"), agentName=STR, brief=STR)),
+        McpTool("collaborators.wait",
+                "Block until a collaborator you spawned finishes; returns its status, session summary and "
+                "the text of every report it attached to its task.",
+                collaborators_wait, schema(("taskId",), taskId=STR)),
         McpTool("goals.current", "Read the goal context for this session.", goals_current),
         McpTool("goals.append_progress", "Append to the goal's progress log.", goals_append_progress,
                 schema(("entry",), entry=STR)),

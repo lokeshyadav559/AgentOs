@@ -2,7 +2,7 @@
 Default project catalog. Port of src/domain/defaults.ts.
 Agents, environments, skills, MCP connections, and the compound-engineer-workflow template.
 """
-from agentos.prompts.prompts import FOUNDATIONAL_PROMPT, PLAN_MODE_SKILL_BODY, ROLE_PROMPTS
+from agentos.prompts.prompts import FOUNDATIONAL_PROMPT, ROLE_PROMPTS, SKILLS
 from agentos.runners.models import DEFAULT_MODELS
 
 
@@ -17,6 +17,16 @@ _PLANNER = DEFAULT_MODELS["planner"]
 _WORKER = DEFAULT_MODELS["worker"]
 
 
+def _sk(*slugs: str) -> list[str]:
+    return [f"skill-{s}" for s in slugs]  # resolved to per-project skill ids at seed time
+
+
+# Default skill wiring by agent name (also used to upgrade existing projects).
+def default_skill_slugs() -> dict[str, list[str]]:
+    return {a["name"]: [s.removeprefix("skill-") for s in a["skill_ids"]]
+            for a in project_defaults("")["agents"]}
+
+
 def project_defaults(project_id: str) -> dict:
     env_none = "limited-none"
     env_open = "open"
@@ -29,8 +39,8 @@ def project_defaults(project_id: str) -> dict:
     ]
 
     skills = [
-        {"project_id": project_id, "name": "Plan mode", "slug": "plan-mode",
-         "kind": "prompt", "body": PLAN_MODE_SKILL_BODY, "file_path": None},
+        {"project_id": project_id, "name": name, "slug": slug, "kind": "prompt", "body": body, "file_path": None}
+        for slug, (name, body) in SKILLS.items()
     ]
 
     mcp_connections = [
@@ -59,30 +69,36 @@ def project_defaults(project_id: str) -> dict:
         }
 
     agents = [
-        agent("default", "Default workhorse", _WORKER, env=env_open),
+        agent("default", "Default workhorse", _WORKER, env=env_open, skills_list=_sk("code-change")),
         agent("plan", "Plan agent", _PLANNER, role=ROLE_PROMPTS["plan"],
-              skills_list=["skill-plan-mode"], runner="cloud"),
-        agent("spec", "Spec agent", _PLANNER, role=ROLE_PROMPTS["spec"], runner="cloud", inbox=True),
+              skills_list=_sk("plan-mode"), runner="cloud"),
+        agent("spec", "Spec agent", _PLANNER, role=ROLE_PROMPTS["spec"], runner="cloud", inbox=True,
+              skills_list=_sk("spec-template")),
         agent("senior-dev", "Senior developer", _WORKER, role=ROLE_PROMPTS["senior-dev"],
-              mcp=["agentos", "inbox", "r2-fs", "github"], env=env_open),
+              mcp=["agentos", "inbox", "r2-fs", "github"], env=env_open, skills_list=_sk("code-change")),
         agent("implementation-plan-executioner", "Implementation plan executioner", _WORKER,
               role=ROLE_PROMPTS["implementation-plan-executioner"],
-              mcp=["agentos", "inbox", "r2-fs", "github"], env=env_open),
+              mcp=["agentos", "inbox", "r2-fs", "github"], env=env_open, skills_list=_sk("code-change")),
         agent("review-coordinator", "Review coordinator", _PLANNER,
               role=ROLE_PROMPTS["review-coordinator"],
-              collab=["feasibility", "scope-guardian", "coherence", "plan-risk"], runner="cloud"),
-        agent("feasibility", "Feasibility reviewer", _PLANNER, role=ROLE_PROMPTS["feasibility"], runner="cloud"),
-        agent("scope-guardian", "Scope guardian", _PLANNER, role=ROLE_PROMPTS["scope-guardian"], runner="cloud"),
-        agent("coherence", "Coherence reviewer", _PLANNER, role=ROLE_PROMPTS["coherence"], runner="cloud"),
-        agent("plan-risk", "Plan risk reviewer", _PLANNER, role=ROLE_PROMPTS["plan-risk"], runner="cloud"),
+              collab=["feasibility", "scope-guardian", "coherence", "plan-risk"], runner="cloud",
+              skills_list=_sk("review-report")),
+        agent("feasibility", "Feasibility reviewer", _PLANNER, role=ROLE_PROMPTS["feasibility"], runner="cloud",
+              skills_list=_sk("review-report")),
+        agent("scope-guardian", "Scope guardian", _PLANNER, role=ROLE_PROMPTS["scope-guardian"], runner="cloud",
+              skills_list=_sk("review-report")),
+        agent("coherence", "Coherence reviewer", _PLANNER, role=ROLE_PROMPTS["coherence"], runner="cloud",
+              skills_list=_sk("review-report")),
+        agent("plan-risk", "Plan risk reviewer", _PLANNER, role=ROLE_PROMPTS["plan-risk"], runner="cloud",
+              skills_list=_sk("review-report")),
         agent("librarian", "Librarian", _WORKER, role=ROLE_PROMPTS["librarian"],
-              grants=[_home_grant("librarian"), _WIKI_GRANT], env=env_open),
+              grants=[_home_grant("librarian"), _WIKI_GRANT], env=env_open, skills_list=_sk("wiki-page")),
         agent("customer-support", "Customer support", _WORKER, role=ROLE_PROMPTS["customer-support"],
-              mcp=["agentos", "inbox", "front"], env=env_none, inbox=True),
+              mcp=["agentos", "inbox", "front"], env=env_none, inbox=True, skills_list=_sk("support-triage")),
         agent("diagnostic", "Bug diagnostic", _WORKER, role=ROLE_PROMPTS["diagnostic"],
-              mcp=["agentos", "inbox", "r2-fs", "github"], env=env_open),
+              mcp=["agentos", "inbox", "r2-fs", "github"], env=env_open, skills_list=_sk("root-cause")),
         agent("linkedin-content", "LinkedIn content", _WORKER,
-              role=ROLE_PROMPTS["linkedin-content"], env=env_none),
+              role=ROLE_PROMPTS["linkedin-content"], env=env_none, skills_list=_sk("linkedin-post")),
     ]
 
     templates = [
