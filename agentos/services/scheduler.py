@@ -213,7 +213,9 @@ class SchedulerService:
                 await self._dispatch_failed(row, e)
 
     async def _dispatch_failed(self, row, e: Exception) -> None:
-        self._due_marked.discard(row.id)
+        # Stay marked: retrying every tick would spam the feed (e.g. no LLM backend
+        # configured). "Run now" or a server restart (config change) retries.
+        await self._svc.tasks.append_activity(row.id, "scheduler", f"not started: {e}")  # type: ignore[attr-defined]
         await self._svc.activity.emit(  # type: ignore[attr-defined]
             project_id=row.project_id, type="task", actor="scheduler",
             message=f"dispatch failed: {e}", task_id=row.id,

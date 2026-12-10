@@ -6,6 +6,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Callable, Optional
 
+MAX_REPORT_CHARS = 20_000  # per collaborator report handed back to the parent
+
 
 class McpRuntime:
     def __init__(self, *, session_id: str, manifest: Any, services: Any,
@@ -20,6 +22,7 @@ class McpRuntime:
         self._answer: Optional[dict] = None
         self._answer_event: asyncio.Event = asyncio.Event()
         self._cancelled = False
+        self.spawned: set[str] = set()  # collaborator task ids this session created
 
     async def record_tool_call(self, entry: dict) -> None:
         await self._on_tool_call(self.session_id, entry)
@@ -61,7 +64,7 @@ class McpRuntime:
             agent = result.scalar_one_or_none()
         if not agent:
             raise ValueError(f'unknown agent "{agent_name}"')
-        return await self.services.tasks.spawn_collaborator(
+        task = await self.services.tasks.spawn_collaborator(
             project_id=self.manifest.projectId,
             agent_id=agent.id,
             agent_name=agent_name,
@@ -69,6 +72,39 @@ class McpRuntime:
             parent_task_id=self.manifest.task.id if self.manifest.task else None,
             parent_session_id=self.session_id,
         )
+        self.spawned.add(task["id"])
+        return task
+
+    async def wait_for_collaborator(self, task_id: str, poll_s: float = 2.0) -> dict:
+        """Block until a subtask this session spawned has finished, then hand back
+        what it produced (status, summary, attached report text). The parent gets
+        only the child's output for its own brief — no extra filesystem access.
+        ponytail: DB polling every poll_s; an event bus would avoid it if many
+        sessions wait at once."""
+        if task_id not in self.spawned:
+            raise PermissionError("can only wait for collaborators this session spawned")
+        while True:
+            if self._cancelled:
+                raise PermissionError("session was cancelled")
+            task = await self.services.tasks.get(task_id)
+            last = await self.services.sessions.last_for_task(task_id)
+            ended = last and last["status"] in ("destroyed", "failed")
+            not_started = task and not last and any(
+                a.get("message", "").startswith("not started:") for a in task.get("activity", []))
+            if task and (task["status"] in ("done", "review") or ended or not_started):
+                break
+            await asyncio.sleep(poll_s)
+        reports = []
+        for fid in task.get("attachmentIds", []):
+            f = await self.services.files.get_by_id(fid)
+            if not f:
+                continue
+            _, content = await self.services.files.read(self.manifest.projectId, f["path"])
+            reports.append({"path": f["path"], "content": content.decode("utf-8", "replace")[:MAX_REPORT_CHARS]})
+        return {"taskId": task_id, "status": task["status"],
+                "sessionStatus": last["status"] if last else "not-started",
+                "summary": (last or {}).get("summary") or (task["activity"][-1]["message"] if not last else None),
+                "reports": reports}
 
     def answer(self) -> Optional[dict]:
         return self._answer

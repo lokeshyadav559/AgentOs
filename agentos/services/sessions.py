@@ -81,6 +81,13 @@ class SessionService:
             result = await db.execute(q.order_by(SessionRow.started_at.desc()))
             return [_row_to_dict(r) for r in result.scalars().all()]
 
+    async def last_for_task(self, task_id: str) -> dict | None:
+        async with get_session() as db:
+            result = await db.execute(select(SessionRow).where(SessionRow.task_id == task_id)
+                                      .order_by(SessionRow.started_at.desc()).limit(1))
+            row = result.scalar_one_or_none()
+        return _row_to_dict(row) if row else None
+
     def is_task_running(self, task_id: str) -> bool:
         return task_id in self._active_tasks
 

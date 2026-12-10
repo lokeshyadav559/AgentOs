@@ -269,7 +269,11 @@ class GoalService:
                     tied.append(a)
         if best_score > 0:
             return _rotate(tied, last_name)
-        return _rotate(allow_list, last_name)
+        # No mission matches the open item: the generalist takes it. Rotating
+        # through narrow specialists (reviewers, support) just burns sessions on
+        # refusals. Without a default agent, fall back to the round-robin.
+        generalist = next((a for a in allow_list if a["name"] == "default"), None)
+        return generalist or _rotate(allow_list, last_name)
 
     async def _last_agent_name(self, g: dict) -> str | None:
         session_ids = g.get("sessionIds", [])

@@ -78,7 +78,8 @@ function CreateForm({ automations, projectId, agents, onClose, onCreated }: {
   automations: boolean; projectId: string; agents: { id: string; name: string }[]; onClose: () => void; onCreated: () => void;
 }) {
   const [name, setName] = useState("");
-  const [agentId, setAgentId] = useState(agents[0]?.id ?? "");
+  const [picked, setAgentId] = useState("");
+  const agentId = picked || agents[0]?.id || ""; // agents may load after the modal opens
   const [cron, setCron] = useState("0 9 * * 1");
   const [jobPrompt, setJobPrompt] = useState("New inbound event:\n{{payload}}");
   const [taskBody, setTaskBody] = useState("");

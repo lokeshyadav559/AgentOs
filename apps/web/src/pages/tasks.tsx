@@ -68,7 +68,10 @@ function TaskCreate({ projectId, agents, templates, onClose, onCreated }: {
 }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [agentId, setAgentId] = useState(agents[0]?.id ?? "");
+  const [picked, setAgentId] = useState("");
+  // agents may still be loading when the modal opens: default to the first one
+  // at render time, so the shown selection is what gets submitted.
+  const agentId = picked || agents[0]?.id || "";
   const [gate, setGate] = useState(false);
   const [schedule, setSchedule] = useState<"now" | "at" | "cron">("now");
   const [runAt, setRunAt] = useState("");

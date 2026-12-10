@@ -66,21 +66,13 @@ class ProjectService:
             mcp_by_name = {r.name: r.id for r in result.scalars().all()}
 
             for s in d["skills"]:
-                skill_id = (
-                    f"skill-plan-mode-{project_id[:8]}"
-                    if s["slug"] == "plan-mode"
-                    else str(uuid.uuid4())
-                )
-                db.add(SkillRow(id=skill_id, **s))
+                db.add(SkillRow(id=f"skill-{s['slug']}-{project_id[:8]}", **s))
             await db.commit()
 
             for a in d["agents"]:
                 a = dict(a)
                 # resolve skill + mcp + env name references to IDs
-                a["skill_ids"] = [
-                    sid.replace("skill-plan-mode", f"skill-plan-mode-{project_id[:8]}")
-                    for sid in a.get("skill_ids", [])
-                ]
+                a["skill_ids"] = [f"{sid}-{project_id[:8]}" for sid in a.get("skill_ids", [])]
                 a["mcp_connection_ids"] = [mcp_by_name.get(n, n) for n in a.get("mcp_connection_ids", [])]
                 env_name = a.pop("environment_id", None)
                 resolved_env = env_by_name.get(env_name) if env_name else None
