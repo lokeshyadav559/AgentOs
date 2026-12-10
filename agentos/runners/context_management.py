@@ -1,23 +1,10 @@
 """
-Context management, tier T1 (elision) — Fan et al., arXiv:2609.20804.
+Keeps long conversations inside the context window: once the transcript
+passes a token budget, old tool results are replaced with short stubs.
 
-The paper's T0 (no management) terminates a trajectory the moment it
-outgrows the context window; across their sweep this is the dominant
-failure mode at tight budgets (up to ~79% of SWE-Bench runs at 32k).
-T1 — replacing stale tool-result bodies with short stubs once the
-transcript crosses a soft token threshold — ties the fancier tiers (T2
-recall, T3 summarization, T4 staged) on accuracy while adding no extra
-model calls or retrieval machinery.
-
-ponytail: elision here is irreversible (no recall_event/M2) and token
-counts are a 4-chars-per-token estimate, not a real tokenizer. Ceiling:
-elided tool output cannot be recovered mid-session and the budget trip
-point can be off by a model's actual tokenization. Upgrade path: swap
-`estimate_tokens` for the provider's tokenizer, and add external storage
-(T2) if trajectories show the model re-doing work because it elided
-something it needed.
-
-Port of src/runners/context-management.ts.
+ponytail: trimming is irreversible and tokens are estimated at 4 chars per
+token. Upgrade path: use the provider's tokenizer, and store trimmed output
+externally if agents start redoing work they lost.
 """
 from __future__ import annotations
 

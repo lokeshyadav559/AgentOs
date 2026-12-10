@@ -21,7 +21,7 @@ export function InboxPage() {
     return () => clearInterval(t);
   }, []);
 
-  // Web Push (PWA) — §12: push when something is done or needs help.
+  // Web push: notify when an agent finishes or needs help.
   useEffect(() => {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
       setPushState("unsupported");

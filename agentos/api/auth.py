@@ -1,6 +1,6 @@
 from __future__ import annotations
 """
-Single-operator auth (§3.4, §20). Port of src/api/auth.ts.
+Operator auth (one user).
 
 UI: session cookie holding an HMAC-signed, expiring claim (never the raw
 operator token). CLI: bearer operator token, or a signed token.

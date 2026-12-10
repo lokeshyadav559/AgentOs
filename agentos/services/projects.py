@@ -1,5 +1,5 @@
 from __future__ import annotations
-"""Projects service. Port of src/services/projects.ts."""
+"""Projects and their seeded defaults."""
 import re
 import uuid
 from datetime import datetime, timezone
@@ -92,7 +92,7 @@ class ProjectService:
                 id=str(uuid.uuid4()),
                 project_id=project_id,
                 name="bugfix-chain",
-                description='Post-approval bug fix chain (blueprint §10/§14): implement → plan → plan review → apply fixes → E2E → human merge.',
+                description="Bug fix after approval: implement → plan → plan review → apply fixes → E2E tests → human merge.",
                 variables=["branchName", "featureTitle", "bugContext"],
                 steps=bugfix_chain_steps(),
             ))

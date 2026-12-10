@@ -1,5 +1,5 @@
 """
-Goal orchestrator tests. Mirrors test/05-goals.test.ts §22 #5.
+Goal loop tests.
 """
 import pytest
 from tests.helpers import make_context, new_project, agent_by_name, wait_for

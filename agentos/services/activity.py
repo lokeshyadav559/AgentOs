@@ -1,5 +1,5 @@
 from __future__ import annotations
-"""Activity feed service. Port of src/services/activity.ts."""
+"""Activity feed."""
 import uuid
 from datetime import datetime, timezone
 

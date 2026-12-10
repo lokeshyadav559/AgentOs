@@ -113,14 +113,6 @@ class Config(BaseSettings):
     def local_runner_enabled(self) -> bool:
         return self.local_runner != "0"
 
-    @property
-    def vapid(self) -> dict:
-        return {
-            "subject": self.vapid_subject,
-            "publicKey": self.vapid_public_key,
-            "privateKey": self.vapid_private_key,
-        }
-
 
 def _must_secret(data_dir: Path, name: str, nbytes: int = 36) -> str:
     p = data_dir / f"{name}.key"
@@ -130,10 +122,6 @@ def _must_secret(data_dir: Path, name: str, nbytes: int = 36) -> str:
     p.write_text(val)
     p.chmod(0o600)
     return val
-
-
-def sha256hex(s: str) -> str:
-    return hashlib.sha256(s.encode()).hexdigest()
 
 
 def hmac_hex(secret: str, payload: str) -> str:

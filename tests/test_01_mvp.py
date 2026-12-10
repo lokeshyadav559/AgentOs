@@ -1,9 +1,7 @@
 """
-Phase 1 acceptance: one agent, one task, one session.
-Mirrors test/01-mvp.test.ts §22 #1.
+Basics: one agent, one task, one session.
 """
 import pytest
-import pytest_asyncio
 from pathlib import Path
 
 from tests.helpers import make_context, new_project, agent_by_name, create_task, wait_for, client

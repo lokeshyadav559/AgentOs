@@ -1,5 +1,5 @@
 from __future__ import annotations
-"""FastAPI application. Port of src/api/app.ts."""
+"""HTTP API and web UI routes."""
 import asyncio
 import json
 import uuid

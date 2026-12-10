@@ -1,6 +1,6 @@
 from __future__ import annotations
 """
-Secret storage service. Port of src/services/secrets.ts.
+Secret storage.
 Values are AES-256-GCM encrypted at rest; DB holds only references.
 """
 import base64
@@ -37,7 +37,7 @@ class SecretService:
             return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
         parts = payload.split(".")
-        if len(parts) == 3:  # TS-era vault format: iv.tag.ciphertext
+        if len(parts) == 3:  # older vault format: iv.tag.ciphertext
             nonce, tag, enc = (unb64(p) for p in parts)
             ct = enc + tag
         else:  # nonce.ciphertext+tag

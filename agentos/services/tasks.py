@@ -1,5 +1,5 @@
 from __future__ import annotations
-"""Task service. Port of src/services/tasks.ts."""
+"""Tasks, templates and task chains."""
 import re
 import uuid
 from datetime import datetime, timezone

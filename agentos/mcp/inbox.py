@@ -1,5 +1,5 @@
 from __future__ import annotations
-"""Inbox MCP. Port of src/mcp/inbox.ts."""
+"""The inbox tool server: ask or message the operator."""
 from agentos.mcp.context import STR, McpServer, McpTool, create_mcp_server, schema
 
 

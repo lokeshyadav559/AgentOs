@@ -1,5 +1,5 @@
 """
-AgentOS CLI. Port of src/cli/cli.ts.
+AgentOS CLI.
 Auth: AGENTOS_URL (default http://127.0.0.1:3000) + AGENTOS_TOKEN.
 """
 import json

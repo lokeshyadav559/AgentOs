@@ -1,5 +1,5 @@
 from __future__ import annotations
-"""Triggers service. Port of src/services/triggers.ts."""
+"""Webhook triggers."""
 import json
 import re
 import uuid

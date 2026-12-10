@@ -1,5 +1,5 @@
 """
-Inbox tests. Mirrors test/04-inbox.test.ts §22 #4.
+Inbox tests.
 """
 import pytest
 from tests.helpers import make_context, new_project, agent_by_name, create_task, wait_for, client

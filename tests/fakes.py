@@ -46,8 +46,7 @@ class FakeRunner(Runner):
     """
     kind = "fake"
 
-    def __init__(self, fail_on_denied: bool = False, time_scale: float = 1.0) -> None:
-        self._fail_on_denied = fail_on_denied
+    def __init__(self, time_scale: float = 1.0) -> None:
         self._time_scale = time_scale
 
     async def provision(self, *, session_id: str, manifest: Any, runtime: Any,

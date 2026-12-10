@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Card, useApi, Btn, Field, Input, TextArea, Select, Modal, Form, ErrorBox, Empty } from "../ui";
+import { Card, useApi, Btn, Field, Input, TextArea, Modal, Form, ErrorBox, Empty } from "../ui";
 
 type Kind = "mcps" | "repos" | "environments" | "secrets";
 

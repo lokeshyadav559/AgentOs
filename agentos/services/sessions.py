@@ -1,7 +1,6 @@
 from __future__ import annotations
 """
-Sessions service (port of src/services/sessions.ts): the ephemeral session
-lifecycle.
+Sessions: the lifecycle of one throwaway agent run.
 
 request -> start: manifest -> runner routing -> fresh work dir + repo clones
 -> provision -> outcome -> commit + push git-write mounts -> destroy (runner
@@ -257,7 +256,7 @@ class SessionService:
             await self._fail_session(session_id, str(e))
             raise HttpError(400, str(e)) from e
 
-        # Fresh work dir + repo clones: the container stand-in (§6).
+        # Fresh work dir + repo clones.
         work_dir = self._work_dir(session_id)
         shutil.rmtree(work_dir, ignore_errors=True)
         os.makedirs(work_dir)
@@ -396,7 +395,7 @@ class SessionService:
             pass  # a push outage must never break session bookkeeping
 
     # ------------------------------------------------------------------
-    # Git: clone at provision, commit + push at teardown (§6)
+    # Git: clone at provision, commit + push at teardown
     # ------------------------------------------------------------------
 
     async def _clone_repos(self, project_id: str, work_dir: str, manifest: dict, actor: str) -> list[dict]:
@@ -514,7 +513,7 @@ class SessionService:
         )
 
     async def start_goal_loop(self, goal_id: str) -> None:
-        """Ask the orchestrator what's next and start that session (§11.6)."""
+        """Ask the orchestrator what's next and start that session."""
         goal = await self._svc.goals.get(goal_id)
         if not goal or not goal["dodApproved"] or goal["status"] != "active":
             return

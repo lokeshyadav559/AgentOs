@@ -1,5 +1,5 @@
 from __future__ import annotations
-"""Push notifications service. Port of src/services/push.ts."""
+"""Web push notifications."""
 import json
 import uuid
 from datetime import datetime, timezone
@@ -13,7 +13,6 @@ from agentos.db.models import PushSubscription
 class PushService:
     def __init__(self, vapid_subject: str, vapid_public_key: str, vapid_private_key: str) -> None:
         self._subject = vapid_subject
-        self._public_key = vapid_public_key
         self._private_key = vapid_private_key
         self._ready = bool(vapid_public_key and vapid_private_key)
 

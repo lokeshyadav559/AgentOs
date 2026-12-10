@@ -1,6 +1,5 @@
 """
-agentos.yml: YAML-as-code for a project (blueprint §17, Phase 6). Port of
-src/yaml/schema.ts + src/yaml/sync.ts.
+agentos.yml: a project's configuration as YAML.
 
 push: parse -> validate -> upsert environments, mcp, repos, skills, agents,
 templates by name (skills by slug). Upsert-only: rows missing from the YAML

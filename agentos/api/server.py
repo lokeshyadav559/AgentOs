@@ -1,6 +1,6 @@
 from __future__ import annotations
 """
-AgentOS server entry point. Port of src/api/server.ts.
+Server entry point (python -m agentos.api.server).
 Boots the FastAPI app, initialises the DB, starts the scheduler.
 """
 import asyncio

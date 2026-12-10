@@ -1,5 +1,5 @@
 """
-Runner base types. Port of src/runners/types.ts.
+Runner interface and the prompt builder every runner shares.
 """
 from __future__ import annotations
 
@@ -53,9 +53,8 @@ def _v(x: Any) -> Any:
 
 
 def build_prompts(manifest: Any) -> tuple[str, str]:
-    """(system prompt, first user message) shared by every runner (port of
-    src/runners/prompt.ts): foundational + role prompt + skills + the session
-    manifest, then the task or goal as the opening message."""
+    """(system prompt, first user message): foundational + role prompt + skills
+    + the session manifest, then the task or goal as the opening message."""
     m = manifest
     system = [m.agent.foundationalPrompt, "", "## Your role", m.agent.rolePrompt]
     skill_text = "\n\n".join(f"### /{s.get('slug')}\n{s['body']}" for s in m.agent.skills if s.get("body"))

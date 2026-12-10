@@ -1,6 +1,6 @@
 """
-Self-check for stuck_detection.py and context_management.py
-(arXiv:2609.20804 harness-hardening additions to the DeepSeek runner).
+Self-check for stuck_detection.py and context_management.py (used by the
+DeepSeek / endpoint runner).
 
 Run directly: python tests/harness_hardening_selfcheck.py
 """

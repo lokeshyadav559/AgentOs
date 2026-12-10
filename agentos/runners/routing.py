@@ -1,8 +1,7 @@
 """
-Runner routing. Port of src/runners/routing.ts.
-Model-driven: deepseek-* → DeepSeekRunner, else → CloudClaudeRunner.
-Raises RunnerUnavailableError when the required API key is absent — there
-is no simulated/stand-in fallback.
+Picks the runner for a session from AGENTOS_LLM_BACKEND and the agent's
+model (deepseek-* → DeepSeek, otherwise Claude). Raises
+RunnerUnavailableError when the backend isn't configured.
 """
 from __future__ import annotations
 
@@ -18,7 +17,6 @@ def choose_runner(
     anthropic_api_key: str | None = None,
     deepseek_api_key: str | None = None,
     deepseek_base_url: str = "https://api.deepseek.com",
-    local_mode: str = "inprocess",
     backend: str = "api",
     endpoint_url: str | None = None,
     endpoint_api_key: str | None = None,
@@ -32,14 +30,14 @@ def choose_runner(
     """
     Returns {"kind": RunnerKind, "runner": Runner, "note": str}.
     Raises RunnerUnavailableError if no real runner can be provisioned —
-    there is no simulated/stand-in fallback.
+    there is no fallback.
 
     `backend` picks the LLM source for the whole deployment:
       api      — BYOK, routed by model name (deepseek-* → DeepSeek, else Claude)
       endpoint — OpenAI-compatible endpoint (e.g. Ericsson-provided gateway)
       kiro     — local kiro-cli headless, on the developer's Kiro subscription
 
-    The local runner (§16) is a kiro-cli on this machine: used when the agent or
+    The local runner is a kiro-cli on this machine: used when the agent or
     goal asks for `local`, and preferred for `inherit` agents while the cloud is
     marked busy.
     """

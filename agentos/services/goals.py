@@ -1,5 +1,5 @@
 from __future__ import annotations
-"""Goals service + orchestrator. Port of src/services/goals.ts."""
+"""Goals and the goal loop that picks the next agent."""
 import json
 import re
 import uuid

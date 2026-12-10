@@ -1,6 +1,5 @@
 """
-SQLAlchemy ORM models — mirrors the Drizzle schema in src/db/schema.ts exactly.
-SQLite via aiosqlite; swap engine URL to move to Postgres (same models).
+Database tables (SQLAlchemy, SQLite). Swap the engine URL to move to Postgres.
 
 JSON columns store arrays/objects as TEXT (SQLite has no native JSON type).
 Boolean columns stored as INTEGER (SQLite convention).

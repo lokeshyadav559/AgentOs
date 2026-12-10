@@ -1,5 +1,5 @@
 """
-Cloud runner (Claude Agent SDK via Strands Agents). Port of src/runners/cloud.ts.
+Claude runner (Anthropic API via Strands Agents).
 """
 from __future__ import annotations
 

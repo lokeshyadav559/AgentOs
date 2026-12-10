@@ -1,4 +1,4 @@
-"""Services registry and factory. Port of src/services/registry.ts."""
+"""Builds and wires all services."""
 from __future__ import annotations
 
 from dataclasses import dataclass

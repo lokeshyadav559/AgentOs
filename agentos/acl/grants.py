@@ -1,6 +1,6 @@
 from __future__ import annotations
 """
-Least-privilege ACL engine. Port of src/acl/grants.ts.
+Access checks for agents.
 Default deny: everything an agent may touch must be listed in its manifest.
 """
 from typing import Literal, Optional
@@ -61,7 +61,7 @@ def check_fs_op(grants: list[FilesystemGrant], op: FsOp, path: str) -> tuple[boo
 
 
 def network_allowed(environment: Optional[object], host: str) -> bool:
-    """Network wall check (§5.5): limited environments deny everything not allowlisted."""
+    """Network check: limited environments deny everything not allowlisted."""
     if environment is None:
         return True
     networking = getattr(environment, "networking", "limited")

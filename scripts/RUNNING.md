@@ -1,41 +1,34 @@
 # AgentOS
 
-Runnable bundle (Python server + PWA web UI). Requires Python 3.12+ and git.
+Release bundle: the server and the web UI. Needs Python 3.12+ and git.
 
 ## Run
 
-    pip install --no-cache-dir .
-    AGENTOS_DATA_DIR=./data python -m agentos.api.server
+    pip install .
+    python -m agentos.api.server
 
-The server serves the bundled UI from `./web-dist` (run it from this folder,
-or set `AGENTOS_WEB_DIR`). Open http://127.0.0.1:3000 and log in with the
-operator token printed at boot (or set AGENTOS_OPERATOR_TOKEN beforehand).
+Run it from this folder so it finds the UI in `./web-dist` (or set
+`AGENTOS_WEB_DIR`). Open http://127.0.0.1:3000 and log in with the operator
+token printed at startup. Data goes to `./data` (`AGENTOS_DATA_DIR` changes it).
 
-Pick an LLM backend before creating tasks or goals (`AGENTOS_LLM_BACKEND`):
+Set an LLM backend first, or tasks won't start:
 
-- `api` (default): ANTHROPIC_API_KEY (Claude) and/or DEEPSEEK_API_KEY (DeepSeek BYOK)
-- `endpoint`: AGENTOS_LLM_ENDPOINT_URL + AGENTOS_LLM_ENDPOINT_API_KEY (OpenAI-compatible, e.g. the Ericsson endpoint)
-- `kiro`: a logged-in `kiro-cli` on PATH (your Kiro subscription)
+- Kiro subscription: `AGENTOS_LLM_BACKEND=kiro`, with `kiro-cli` installed and logged in
+- OpenAI-compatible endpoint: `AGENTOS_LLM_BACKEND=endpoint`, `AGENTOS_LLM_ENDPOINT_URL`, `AGENTOS_LLM_ENDPOINT_API_KEY`
+- Your own keys (default): `ANTHROPIC_API_KEY` and `DEEPSEEK_API_KEY`
 
-Without a usable backend a session fails immediately with a clear error
-instead of appearing to succeed.
+## Docker
 
-## Or run with Docker
-
-    docker run -d --name agentos -p 3000:3000 \
-      -v agentos-data:/data \
-      ghcr.io/<owner>/agentos:latest
-    docker logs agentos   # operator token printed at boot
+    docker run -d --name agentos -p 3000:3000 -v agentos-data:/data \
+      ghcr.io/lokeshyadav559/agentos:latest
+    docker logs agentos                 # shows the operator token
 
 ## CLI
 
     export AGENTOS_URL=http://127.0.0.1:3000 AGENTOS_TOKEN=<operator token>
     agentos help
 
-## Upgrading from the TypeScript version
+## Upgrading from the old TypeScript version
 
-Point AGENTOS_DATA_DIR at the old data directory; it works as-is. Optional,
-idempotent data migrations (back up agentos.db first):
-
-    python -m agentos.db.migrate prompts    # refresh old seeded prompt text
-    python -m agentos.db.migrate deepseek   # grok-4.6 workers → deepseek-chat
+Point `AGENTOS_DATA_DIR` at the old data folder. It works as-is, and default
+prompts and skills are upgraded on start.

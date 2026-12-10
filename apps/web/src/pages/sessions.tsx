@@ -64,7 +64,7 @@ export function SessionViewerPage() {
   return (
     <div className="page">
       <h1>Session {shortId(id)}</h1>
-      <Card title="Live session viewer (§13)">
+      <Card title="Live session">
         {session.data && (
           <p className="small muted">
             status: <SessionBadge status={(liveStatus as Session["status"]) ?? session.data.status} /> · runner {session.data.runner} ·{" "}
