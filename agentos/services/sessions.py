@@ -202,6 +202,12 @@ class SessionService:
     def _work_dir(self, session_id: str) -> str:
         return os.path.join(self._config.work_dir, session_id)
 
+    def _remove_dirs(self, session_id: str) -> None:
+        """Work dir plus its siblings: sandbox scratch (+ bwrap /tmp) and the git store."""
+        base = self._work_dir(session_id)
+        for d in (base, base + ".scratch", base + ".scratch.tmp", base + ".git-store"):
+            shutil.rmtree(d, ignore_errors=True)
+
     async def _launch(self, session_id: str) -> None:
         from agentos.acl.grants import build_session_manifest
         from agentos.db.models import (
@@ -258,13 +264,18 @@ class SessionService:
 
         # Fresh work dir + repo clones.
         work_dir = self._work_dir(session_id)
-        shutil.rmtree(work_dir, ignore_errors=True)
+        self._remove_dirs(session_id)
         os.makedirs(work_dir)
         from agentos.services.connectors import work_branch
         branch = work_branch(task.id if task else None, goal.id if goal else None, session_id)
         mounts = await self._clone_repos(pid, work_dir, manifest_dict, agent.name, branch)
         if mounts:
             manifest_dict["mcpConnections"] = manifest_dict["mcpConnections"] + ["workspace"]
+        sandbox = None
+        if "shell" in manifest_dict["mcpConnections"]:
+            sandbox = await self._open_sandbox(session_id, pid, agent.name, env, mounts)
+            if sandbox is None:
+                manifest_dict["mcpConnections"] = [n for n in manifest_dict["mcpConnections"] if n != "shell"]
         manifest = SessionManifest(**manifest_dict)
 
         async with get_session() as db:
@@ -280,16 +291,20 @@ class SessionService:
 
         runtime = McpRuntime(session_id=session_id, manifest=manifest, services=self._svc,
                              on_tool_call=self._on_tool_call, on_status=self._on_status, mounts=mounts)
+        runtime.sandbox = sandbox
         try:
             handle = await choice["runner"].provision(
                 session_id=session_id, manifest=manifest, runtime=runtime, cwd=work_dir)
         except Exception as e:  # e.g. kiro-cli failed to spawn — don't leave it "starting"
-            shutil.rmtree(work_dir, ignore_errors=True)
+            if sandbox:
+                await sandbox.close()
+            self._remove_dirs(session_id)
             await self._fail_session(session_id, f"runner failed to start: {e}")
             raise HttpError(500, f"runner failed to start: {e}") from e
 
         cancel = asyncio.Event()
-        self._handles[session_id] = {"handle": handle, "taskId": row.task_id, "cancel": cancel}
+        self._handles[session_id] = {"handle": handle, "taskId": row.task_id, "cancel": cancel,
+                                     "sandbox": sandbox}
         async with get_session() as db:
             r = (await db.execute(select(SessionRow).where(SessionRow.id == session_id))).scalar_one()
             r.status, r.runtime_handle = "running", f"{choice['kind']}@{session_id[:8]}"
@@ -343,7 +358,13 @@ class SessionService:
                 await handle.destroy()
             except Exception:
                 pass
-            shutil.rmtree(self._work_dir(session_id), ignore_errors=True)
+            sandbox = self._handles.get(session_id, {}).get("sandbox")
+            if sandbox:
+                try:
+                    await sandbox.close()
+                except Exception:
+                    pass
+            self._remove_dirs(session_id)
             self._handles.pop(session_id, None)
             self._active.discard(session_id)
 
@@ -433,31 +454,77 @@ class SessionService:
                 if credential and remote.startswith("https://"):
                     remote = "https://" + credential + "@" + remote[len("https://"):]
             target = os.path.join(work_dir, mount.lstrip("/"))
+            # Git metadata lives outside the work dir (the checkout's .git is a pointer file), so
+            # neither workspace tools nor the shell sandbox can read the credential or plant hooks.
+            git_dir = os.path.join(work_dir + ".git-store", f"{len(mounts)}.git")
+            os.makedirs(os.path.dirname(git_dir), exist_ok=True)
             try:
-                if grant["permissions"] != "git-write" or not await _git(
-                        "ls-remote", "--heads", remote, branch, timeout=60):
-                    await _git("clone", "--depth", "1", "--branch", repo.default_branch, remote, target)
-                else:
-                    await _git("clone", "--depth", "1", "--branch", branch, remote, target)
+                start = branch if grant["permissions"] == "git-write" and await _git(
+                    "ls-remote", "--heads", remote, branch, timeout=60) else repo.default_branch
+                await _git("clone", "--depth", "1", "--branch", start, "--separate-git-dir", git_dir,
+                           remote, target)
+                await _git("--git-dir", git_dir, "remote", "set-url", "origin", repo.remote_url)
             except Exception as e:
                 await self._svc.activity.emit(
                     project_id=project_id, type="session", actor=actor,
                     message=f"repo clone failed for {repo.name}: {redact_url_credentials(str(e), credential)}")
                 continue
             mounts.append({"mountPath": mount, "permissions": grant["permissions"], "dir": target,
-                           "repo": repo.name, "credential": credential, "branch": branch})
+                           "repo": repo.name, "credential": credential, "branch": branch,
+                           "gitDir": git_dir, "pushUrl": remote})
         return mounts
 
+    async def _open_sandbox(self, session_id: str, project_id: str, actor: str, env: Any,
+                            mounts: list[dict]) -> Any:
+        """Start the session's shell sandbox; None (shell dropped, reason logged) if it can't."""
+        from agentos.sandbox import RESERVED, SandboxError, open_sandbox
+        from agentos.db.models import Secret as SecretRow
+
+        async def note(msg: str) -> None:
+            await self._svc.activity.emit(project_id=project_id, type="session", actor=actor,
+                                          session_id=session_id, message=msg)
+        binds = []
+        for m in mounts:
+            top = m["mountPath"].strip("/").split("/")[0]
+            if top in RESERVED:
+                await note(f"repo {m['repo']} not in the sandbox: mount path {m['mountPath']} is reserved")
+                continue
+            binds.append((m["dir"], m["mountPath"], m["permissions"] != "git-write"))
+        # Environment secrets: only the names the agent's environment lists, purpose "env".
+        secret_env: dict[str, str] = {}
+        if env and env.env_names:
+            async with get_session() as db:
+                refs = (await db.execute(select(SecretRow).where(
+                    SecretRow.project_id == project_id, SecretRow.purpose == "env",
+                    SecretRow.name.in_(env.env_names)))).scalars().all()
+            for r in refs:
+                value = await self._svc.secrets.get_value(r.id)
+                if value is not None:
+                    secret_env[r.name] = value
+        scratch = self._work_dir(session_id) + ".scratch"
+        os.makedirs(scratch, exist_ok=True)
+        try:
+            sb = await open_sandbox(self._config, session_id, scratch, binds,
+                                    network=bool(env and env.networking == "open"), env=secret_env)
+        except SandboxError as e:
+            await note(f"shell unavailable: {e}")
+            return None
+        if sb is None:
+            await note("shell unavailable: no sandbox on this server (install Docker or bubblewrap)")
+            return None
+        await note(f"sandbox ready ({sb.kind}, network {'on' if sb.network else 'off'})")
+        return sb
+
     async def _commit_and_push(self, mount: dict, session_id: str) -> str | None:
-        d = mount["dir"]
-        await _git("add", "-A", cwd=d)
-        if not await _git("status", "--porcelain", cwd=d):
+        g = ("--git-dir", mount["gitDir"], "--work-tree", mount["dir"])
+        await _git(*g, "add", "-A")
+        if not await _git(*g, "status", "--porcelain"):
             return None  # nothing to commit
-        await _git("-c", "user.name=AgentOS", "-c", "user.email=agentos@local",
-                   "commit", "-m", f"AgentOS session {session_id[:8]}", cwd=d)
-        sha = await _git("rev-parse", "HEAD", cwd=d)
+        await _git(*g, "-c", "user.name=AgentOS", "-c", "user.email=agentos@local",
+                   "commit", "-m", f"AgentOS session {session_id[:8]}")
+        sha = await _git(*g, "rev-parse", "HEAD")
         # The work dir is destroyed next, so the commit must leave on a branch.
-        await _git("push", "origin", f"HEAD:refs/heads/{mount['branch']}", cwd=d)
+        await _git(*g, "push", mount["pushUrl"], f"HEAD:refs/heads/{mount['branch']}")
         return sha
 
     # ------------------------------------------------------------------
@@ -487,8 +554,10 @@ class SessionService:
                 r.ended_at = datetime.now(timezone.utc).isoformat()
                 r.summary = "interrupted: the AgentOS server restarted while this session was active"
             await db.commit()
+        from agentos.sandbox import cleanup_stale
+        await cleanup_stale(self._config)  # sandbox containers of the crashed sessions
         for r in rows:
-            shutil.rmtree(self._work_dir(r.id), ignore_errors=True)
+            self._remove_dirs(r.id)
             await self._svc.activity.emit(project_id=r.project_id, type="session", actor="system",
                                           message="session marked failed after server restart",
                                           session_id=r.id, task_id=r.task_id, goal_id=r.goal_id)

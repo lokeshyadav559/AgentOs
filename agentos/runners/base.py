@@ -71,7 +71,12 @@ def build_prompts(manifest: Any) -> tuple[str, str]:
             f"{g.folderPath} (read={g.canRead}, write={g.canWrite}, delete={g.canDelete})"
             for g in m.filesystemGrants) or "(none)"),
         f"- Repos: {', '.join(f'{r.mountPath} ({_v(r.permissions)})' for r in m.repos) or '(none)'}",
-        "- Network: " + (f"{_v(env.networking)} → {', '.join(env.allowedHosts) or 'no hosts'}" if env else "(none)"),
+        "- Shell: " + ((f"yes — sandbox at /workspace, network "
+                        f"{'on' if env and _v(env.networking) == 'open' else 'off'}")
+                       if "shell" in m.mcpConnections else "no"),
+        "- Network: " + ("open (internet allowed)" if env and _v(env.networking) == "open" else
+                         f"limited → only {', '.join(env.allowedHosts)}" if env and env.allowedHosts else
+                         "none"),
         f"- Collaboration list: {', '.join(m.collaborationList) or '(none)'}",
         "- Inbox access: " + ("yes (use it only when stuck or a decision is needed)" if m.inboxAccess else "no"),
         f"- Env vars: {', '.join(m.envNames) or '(none)'}",

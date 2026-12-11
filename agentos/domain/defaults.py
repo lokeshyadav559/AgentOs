@@ -21,6 +21,10 @@ def _sk(*slugs: str) -> list[str]:
     return [f"skill-{s}" for s in slugs]  # resolved to per-project skill ids at seed time
 
 
+# Agents that get the shell sandbox by default (also used to upgrade existing projects).
+SHELL_AGENTS = ("default", "senior-dev", "implementation-plan-executioner", "diagnostic")
+
+
 # Default skill wiring by agent name (also used to upgrade existing projects).
 def default_skill_slugs() -> dict[str, list[str]]:
     return {a["name"]: [s.removeprefix("skill-") for s in a["skill_ids"]]
@@ -47,6 +51,7 @@ def project_defaults(project_id: str) -> dict:
         {"project_id": project_id, "name": "agentos", "config": {"builtin": True}, "credential_secret_id": None},
         {"project_id": project_id, "name": "inbox", "config": {"builtin": True}, "credential_secret_id": None},
         {"project_id": project_id, "name": "r2-fs", "config": {"builtin": True}, "credential_secret_id": None},
+        {"project_id": project_id, "name": "shell", "config": {"builtin": True}, "credential_secret_id": None},
         {"project_id": project_id, "name": "github", "config": {"provider": "github", "url": "https://api.github.com"}, "credential_secret_id": None},
         {"project_id": project_id, "name": "front", "config": {"provider": "front", "url": "https://api.front.com"}, "credential_secret_id": None},
     ]
@@ -69,16 +74,17 @@ def project_defaults(project_id: str) -> dict:
         }
 
     agents = [
-        agent("default", "Default workhorse", _WORKER, env=env_open, skills_list=_sk("code-change")),
+        agent("default", "Default workhorse", _WORKER, env=env_open, skills_list=_sk("code-change"),
+              mcp=["agentos", "inbox", "r2-fs", "shell"]),
         agent("plan", "Plan agent", _PLANNER, role=ROLE_PROMPTS["plan"],
               skills_list=_sk("plan-mode"), runner="cloud"),
         agent("spec", "Spec agent", _PLANNER, role=ROLE_PROMPTS["spec"], runner="cloud", inbox=True,
               skills_list=_sk("spec-template")),
         agent("senior-dev", "Senior developer", _WORKER, role=ROLE_PROMPTS["senior-dev"],
-              mcp=["agentos", "inbox", "r2-fs", "github"], env=env_open, skills_list=_sk("code-change")),
+              mcp=["agentos", "inbox", "r2-fs", "github", "shell"], env=env_open, skills_list=_sk("code-change")),
         agent("implementation-plan-executioner", "Implementation plan executioner", _WORKER,
               role=ROLE_PROMPTS["implementation-plan-executioner"],
-              mcp=["agentos", "inbox", "r2-fs", "github"], env=env_open, skills_list=_sk("code-change")),
+              mcp=["agentos", "inbox", "r2-fs", "github", "shell"], env=env_open, skills_list=_sk("code-change")),
         agent("review-coordinator", "Review coordinator", _PLANNER,
               role=ROLE_PROMPTS["review-coordinator"],
               collab=["feasibility", "scope-guardian", "coherence", "plan-risk"], runner="cloud",
@@ -96,7 +102,7 @@ def project_defaults(project_id: str) -> dict:
         agent("customer-support", "Customer support", _WORKER, role=ROLE_PROMPTS["customer-support"],
               mcp=["agentos", "inbox", "front"], env=env_none, inbox=True, skills_list=_sk("support-triage")),
         agent("diagnostic", "Bug diagnostic", _WORKER, role=ROLE_PROMPTS["diagnostic"],
-              mcp=["agentos", "inbox", "r2-fs", "github"], env=env_open, skills_list=_sk("root-cause")),
+              mcp=["agentos", "inbox", "r2-fs", "github", "shell"], env=env_open, skills_list=_sk("root-cause")),
         agent("linkedin-content", "LinkedIn content", _WORKER,
               role=ROLE_PROMPTS["linkedin-content"], env=env_none, skills_list=_sk("linkedin-post")),
     ]

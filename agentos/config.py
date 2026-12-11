@@ -46,6 +46,14 @@ class Config(BaseSettings):
     kiro_model: Optional[str] = None            # e.g. claude-sonnet-5.5; unset → Kiro's default
     kiro_usd_per_credit: Optional[float] = None  # unset → cost not tracked (goal spend cap won't trip)
 
+    # Shell sandbox per session (agents granted the "shell" connection).
+    sandbox: str = "auto"                       # auto | docker | bwrap | off
+    sandbox_image: str = "ghcr.io/lokeshyadav559/agentos-sandbox:latest"
+    docker: str = "docker"                      # docker command, e.g. "podman" or "sudo -n docker"
+    sandbox_cpus: float = 2
+    sandbox_memory: str = "4g"
+    sandbox_timeout: int = 600                  # max seconds per shell command
+
     local_runner: str = "1"  # set "0" to disable
     push_subject: str = "mailto:operator@agentos.local"
 

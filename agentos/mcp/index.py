@@ -8,6 +8,7 @@ from agentos.mcp.context import STR, McpServer, McpTool, create_mcp_server, sche
 from agentos.mcp.fs import create_fs_mcp_server
 from agentos.mcp.inbox import create_inbox_mcp_server
 from agentos.mcp.workspace import create_workspace_mcp_server
+from agentos.mcp.shell import create_shell_mcp_server
 
 
 def create_front_mcp_server() -> McpServer:
@@ -44,6 +45,7 @@ _BUILTINS = {
     "inbox": create_inbox_mcp_server,
     "r2-fs": create_fs_mcp_server,
     "workspace": create_workspace_mcp_server,  # added by the session when repos are cloned
+    "shell": create_shell_mcp_server,          # runs in the session sandbox (agentos/sandbox.py)
 }
 _EXTERNALS = {
     "front": create_front_mcp_server,

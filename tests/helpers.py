@@ -17,6 +17,7 @@ async def make_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch | None = 
     os.environ["AGENTOS_DATA_DIR"] = str(tmp_path)
     os.environ["AGENTOS_OPERATOR_TOKEN"] = "test-operator-token"
     os.environ["AGENTOS_SECRET"] = "test-hmac-secret"
+    os.environ["AGENTOS_SANDBOX"] = "off"  # unit tests never start real sandboxes
 
     # Reset config singleton
     import agentos.config as cfg_mod
