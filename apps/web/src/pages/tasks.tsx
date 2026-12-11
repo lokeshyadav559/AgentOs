@@ -14,6 +14,7 @@ export function TasksPage({ projectId }: { projectId: string }) {
   const agents = useApi(() => (projectId ? api.agents(projectId) : Promise.resolve([])), [projectId]);
   const templates = useApi(() => (projectId ? api.templates(projectId) : Promise.resolve([])), [projectId]);
   const [showCreate, setShowCreate] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [detail, setDetail] = useState<Task | null>(null);
 
   if (!projectId) return <div className="page"><h1>Tasks</h1><Empty>Select a project.</Empty></div>;
@@ -23,6 +24,7 @@ export function TasksPage({ projectId }: { projectId: string }) {
       <h1>Tasks</h1>
       <div className="row">
         <Btn kind="primary" onClick={() => setShowCreate(true)}>New task</Btn>
+        <Btn onClick={() => setShowImport(true)}>Import issue</Btn>
         <Btn onClick={() => tasks.reload()}>Refresh</Btn>
       </div>
       <div className="kanban">
@@ -50,6 +52,10 @@ export function TasksPage({ projectId }: { projectId: string }) {
       {showCreate && (
         <TaskCreate projectId={projectId} agents={agents.data ?? []} templates={templates.data ?? []}
           onClose={() => setShowCreate(false)} onCreated={() => { setShowCreate(false); tasks.reload(); }} />
+      )}
+      {showImport && (
+        <ImportIssue projectId={projectId} agents={agents.data ?? []}
+          onClose={() => setShowImport(false)} onImported={() => { setShowImport(false); tasks.reload(); }} />
       )}
       {detail && (
         <TaskDetail projectId={projectId} task={detail} agents={agents.data ?? []}
@@ -183,6 +189,65 @@ function TaskDetail({ projectId, task, agents, onClose, onChanged }: {
         <h4>Sessions</h4>
         <p className="mono small">{task.sessionIds.map((s) => shortId(s)).join(", ") || "—"}</p>
       </div>
+    </Modal>
+  );
+}
+
+function ImportIssue({ projectId, agents, onClose, onImported }: {
+  projectId: string; agents: Agent[]; onClose: () => void; onImported: () => void;
+}) {
+  const repos = useApi(() => api.repos(projectId), [projectId]);
+  const [ref, setRef] = useState("");
+  const [as, setAs] = useState<"task" | "goal">("task");
+  const [picked, setAgentId] = useState("");
+  const agentId = picked || agents.find((a) => a.name === "default")?.id || agents[0]?.id || "";
+  const [repoId, setRepoId] = useState("");
+  const [cap, setCap] = useState("5");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const isJira = /^[A-Z][A-Z0-9_]*-\d+$/.test(ref.trim()) || ref.includes("/browse/");
+
+  return (
+    <Modal title="Import a Jira or GitLab issue" onClose={onClose}>
+      <Form onSubmit={async () => {
+        setError(null); setBusy(true);
+        try {
+          await api.importIssue(projectId, {
+            ref, as, agentId: agentId || undefined, repoId: repoId || undefined,
+            spendCapUsd: as === "goal" ? Number(cap) : undefined, start: true,
+          });
+          onImported();
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e));
+        } finally {
+          setBusy(false);
+        }
+      }}>
+        <Field label="Issue — PROJ-123, a Jira or GitLab issue URL, or group/project#12">
+          <Input value={ref} onChange={setRef} placeholder="PROJ-123" />
+        </Field>
+        <Field label="Create as">
+          <Select value={as} onChange={setAs} options={[
+            { value: "task", label: "Task (one agent, starts now)" },
+            { value: "goal", label: "Goal (agents keep going until done)" },
+          ]} />
+        </Field>
+        <Field label="Agent">
+          <Select value={agentId} onChange={setAgentId} options={agents.map((a) => ({ value: a.id, label: a.name }))} />
+        </Field>
+        {isJira && (
+          <Field label="Repo the agent may change (GitLab issues use their own repo)">
+            <Select value={repoId} onChange={setRepoId} options={[
+              { value: "", label: "— none —" },
+              ...(repos.data ?? []).map((r) => ({ value: r.id, label: r.name })),
+            ]} />
+          </Field>
+        )}
+        {as === "goal" && <Field label="Spend cap (USD)"><Input value={cap} onChange={setCap} /></Field>}
+        <p className="muted small">When the work ends, the agent's summary is posted to the issue. GitLab issues also get a merge request.</p>
+        <ErrorBox error={error} />
+        <Btn kind="primary" type="submit" disabled={busy || !ref.trim()}>{busy ? "Importing…" : "Import"}</Btn>
+      </Form>
     </Modal>
   );
 }

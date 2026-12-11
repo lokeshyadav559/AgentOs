@@ -260,7 +260,9 @@ class SessionService:
         work_dir = self._work_dir(session_id)
         shutil.rmtree(work_dir, ignore_errors=True)
         os.makedirs(work_dir)
-        mounts = await self._clone_repos(pid, work_dir, manifest_dict, agent.name)
+        from agentos.services.connectors import work_branch
+        branch = work_branch(task.id if task else None, goal.id if goal else None, session_id)
+        mounts = await self._clone_repos(pid, work_dir, manifest_dict, agent.name, branch)
         if mounts:
             manifest_dict["mcpConnections"] = manifest_dict["mcpConnections"] + ["workspace"]
         manifest = SessionManifest(**manifest_dict)
@@ -350,6 +352,10 @@ class SessionService:
         finally:
             if task:
                 self._active_tasks.discard(task.id)
+        if task:  # post the outcome to the Jira / GitLab issue the task came from (best effort)
+            await self._svc.connectors.after_session(
+                manifest.projectId, task.id, session_id, "done" if outcome.status == "ok" else "failed",
+                outcome.summary or outcome.error, bool(commit_shas))
 
     async def _finish(self, session_id: str, outcome: Any, commit_shas: list[str],
                       task: Any, goal: Any, manifest: Any) -> None:
@@ -398,7 +404,10 @@ class SessionService:
     # Git: clone at provision, commit + push at teardown
     # ------------------------------------------------------------------
 
-    async def _clone_repos(self, project_id: str, work_dir: str, manifest: dict, actor: str) -> list[dict]:
+    async def _clone_repos(self, project_id: str, work_dir: str, manifest: dict, actor: str,
+                           branch: str) -> list[dict]:
+        """Clone each granted repo. git-write mounts continue the task's / goal's work
+        branch when it already exists, so reruns and goal sessions build on earlier work."""
         from agentos.acl.grants import normalize_path
         from agentos.db.models import Repo as RepoRow
         mounts: list[dict] = []
@@ -425,14 +434,18 @@ class SessionService:
                     remote = "https://" + credential + "@" + remote[len("https://"):]
             target = os.path.join(work_dir, mount.lstrip("/"))
             try:
-                await _git("clone", "--depth", "1", "--branch", repo.default_branch, remote, target)
+                if grant["permissions"] != "git-write" or not await _git(
+                        "ls-remote", "--heads", remote, branch, timeout=60):
+                    await _git("clone", "--depth", "1", "--branch", repo.default_branch, remote, target)
+                else:
+                    await _git("clone", "--depth", "1", "--branch", branch, remote, target)
             except Exception as e:
                 await self._svc.activity.emit(
                     project_id=project_id, type="session", actor=actor,
                     message=f"repo clone failed for {repo.name}: {redact_url_credentials(str(e), credential)}")
                 continue
             mounts.append({"mountPath": mount, "permissions": grant["permissions"], "dir": target,
-                           "repo": repo.name, "credential": credential})
+                           "repo": repo.name, "credential": credential, "branch": branch})
         return mounts
 
     async def _commit_and_push(self, mount: dict, session_id: str) -> str | None:
@@ -444,7 +457,7 @@ class SessionService:
                    "commit", "-m", f"AgentOS session {session_id[:8]}", cwd=d)
         sha = await _git("rev-parse", "HEAD", cwd=d)
         # The work dir is destroyed next, so the commit must leave on a branch.
-        await _git("push", "origin", f"HEAD:refs/heads/agentos/session-{session_id[:8]}", cwd=d)
+        await _git("push", "origin", f"HEAD:refs/heads/{mount['branch']}", cwd=d)
         return sha
 
     # ------------------------------------------------------------------
@@ -520,6 +533,9 @@ class SessionService:
         async with get_session() as db:
             agents = (await db.execute(select(AgentRow).where(AgentRow.project_id == goal["projectId"]))).scalars()
             allow_list = [{"id": a.id, "name": a.name} for a in agents if a.name not in GOAL_LOOP_EXCLUDED]
+        pinned = await self._svc.connectors.goal_agent(goal_id)
+        if pinned:
+            allow_list = [a for a in allow_list if a["id"] == pinned] or allow_list
 
         decision = await self._svc.goals.orchestrate(goal_id, allow_list)
         await self._svc.activity.emit(
@@ -528,6 +544,12 @@ class SessionService:
         if decision["action"] == "complete":
             await self._notify("Goal complete", goal["title"])
         if decision["action"] != "continue" or not decision.get("nextAgentId"):
+            sessions = [await self.get(i) for i in goal.get("sessionIds", [])]
+            last = next((s["summary"] for s in reversed(sessions) if s and s.get("summary")), None)
+            await self._svc.connectors.after_goal(
+                goal["projectId"], goal_id, "completed" if decision["action"] == "complete" else "stopped",
+                "\n\n".join(x for x in (decision.get("summary"), last) if x),
+                any(s and s["commitShas"] for s in sessions))
             return
         try:
             session = await self.request(project_id=goal["projectId"],

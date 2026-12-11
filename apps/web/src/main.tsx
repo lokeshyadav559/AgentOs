@@ -14,6 +14,7 @@ import { InboxPage } from "./pages/inbox";
 import { TriggersPage } from "./pages/triggers";
 import { SessionsPage, SessionViewerPage } from "./pages/sessions";
 import { ActivityPage } from "./pages/activity";
+import { ConnectionsPage } from "./pages/connections";
 import "./styles.css";
 
 const NAV = [
@@ -24,6 +25,7 @@ const NAV = [
   { to: "/agents", label: "Agents" },
   { to: "/skills", label: "Skills" },
   { to: "/files", label: "Files" },
+  { to: "/connections", label: "Connections" },
   { to: "/mcps", label: "MCPs" },
   { to: "/repos", label: "Repos" },
   { to: "/environments", label: "Environments" },
@@ -102,6 +104,7 @@ function Shell() {
           <Route path="/agents" element={<AgentsPage projectId={projectId} />} />
           <Route path="/skills" element={<SkillsPage projectId={projectId} />} />
           <Route path="/files" element={<FilesPage projectId={projectId} />} />
+          <Route path="/connections" element={<ConnectionsPage projectId={projectId} />} />
           <Route path="/mcps" element={<InfraPage kind="mcps" projectId={projectId} />} />
           <Route path="/repos" element={<InfraPage kind="repos" projectId={projectId} />} />
           <Route path="/environments" element={<InfraPage kind="environments" projectId={projectId} />} />

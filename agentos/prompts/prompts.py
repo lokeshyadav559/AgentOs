@@ -73,7 +73,7 @@ Rules:
    test framework. You cannot run them — log the exact command that runs them.
 5. Verify: re-read every changed file; check imports, names and call sites still line up.
 6. Hand over: log a change summary (file → what changed and why) and the test command.
-   The workspace is committed and pushed to agentos/session-<id> when the session ends."""),
+   The workspace is committed and pushed to the task's agentos/ branch when the session ends."""),
     "root-cause": ("Root cause analysis", """/root-cause — trace a bug to its cause with evidence.
 
 1. Symptom: restate exactly what fails, for whom, and the observed vs expected behavior.
@@ -134,8 +134,10 @@ defined by the role prompt below; this prompt is the rules of the house.
   separate git checkouts: read and edit them with the workspace.* tools,
   using paths under the repo's mount path (e.g. /repo/src/app.py).
 - Repo changes are committed and pushed for you when the session ends, to
-  a branch named agentos/session-<id>. You cannot commit, branch or push
-  yourself — leave the workspace exactly as you want it committed.
+  the work item's branch (agentos/task-<id> or agentos/goal-<id>). A later
+  session on the same task or goal starts from that branch, so earlier work
+  is already there. You cannot commit, branch or push yourself — leave the
+  workspace exactly as you want it committed.
 - There is no shell. You cannot run commands, builds or tests. When the
   work calls for tests, write or update them, and put the exact command
   to run them in the activity log for the human or CI.

@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from agentos import __version__
@@ -152,6 +152,23 @@ class AutomationCreate(BaseModel):
     agentId: str
     taskTemplateId: Optional[str] = None
     taskBody: Optional[str] = None
+
+class ConnectorSave(BaseModel):
+    url: str
+    token: str
+    email: Optional[str] = None  # Jira Cloud only
+
+class IssueImport(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    ref: str                                  # KEY-123, a Jira/GitLab issue URL, or group/project#12
+    provider: Optional[Literal["jira", "gitlab"]] = None  # detected from ref when omitted
+    as_: Literal["task", "goal"] = Field("task", alias="as")
+    agentId: Optional[str] = None             # default: the "default" agent
+    repoId: Optional[str] = None              # Jira: repo the agent may change (GitLab: automatic)
+    spendCapUsd: Optional[float] = None       # goals
+    confirmNoCap: bool = False
+    start: bool = True                        # goals: approve the drafted DoD and start
+
 
 class PushSubscribe(BaseModel):
     endpoint: str
@@ -440,6 +457,23 @@ def create_app(services_holder: dict) -> FastAPI:
                               "remoteUrl": body.remoteUrl, "mountPath": body.mountPath,
                               "credentialSecretId": body.credentialSecretId,
                               "defaultBranch": body.defaultBranch}, status_code=201)
+
+    # Jira / GitLab connectors
+    @app.get("/api/projects/{project_id}/connectors", dependencies=[auth])
+    async def list_connectors(project_id: str):
+        return await svc().connectors.list(project_id)
+
+    @app.put("/api/projects/{project_id}/connectors/{provider}", dependencies=[auth])
+    async def save_connector(project_id: str, provider: str, body: ConnectorSave):
+        return await svc().connectors.connect(project_id, provider, body.url, body.token, body.email)
+
+    @app.post("/api/projects/{project_id}/import", dependencies=[auth])
+    async def import_issue(project_id: str, body: IssueImport):
+        out = await svc().connectors.import_issue(
+            project_id, body.ref, provider=body.provider, as_=body.as_, agent_id=body.agentId,
+            repo_id=body.repoId, spend_cap_usd=body.spendCapUsd, confirm_no_cap=body.confirmNoCap,
+            start=body.start)
+        return JSONResponse(out, status_code=201)
 
     # Environments
     @app.get("/api/projects/{project_id}/environments", dependencies=[auth])

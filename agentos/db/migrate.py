@@ -21,8 +21,9 @@ from agentos.prompts.prompts import FOUNDATIONAL_PROMPT, ROLE_PROMPTS, SKILLS
 # sha256[:16] of every earlier shipped default (v2.0.0 = the TypeScript v0.1.0
 # text). Add the old hash here whenever a default in prompts.py changes.
 PREVIOUS_DEFAULTS: dict[str, set[str]] = {
-    "foundational": {"dc04986655588e65"},          # v2.0.0
+    "foundational": {"dc04986655588e65", "c06b05334c45760a"},  # v2.0.0, PR #7
     "skill:plan-mode": {"28bb962ee0e71cf3"},       # v2.0.0
+    "skill:code-change": {"6a26d38f736076f5"},     # PR #7
     "role:plan": {"6a70058c52613a7b"},
     "role:spec": {"9c20a7b6c7ab5c7b"},
     "role:senior-dev": {"dd0551175a60e648"},
