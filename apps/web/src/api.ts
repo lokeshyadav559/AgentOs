@@ -19,6 +19,8 @@ export interface McpConnection { id: string; projectId: string; name: string; co
 export interface Repo { id: string; projectId: string; name: string; remoteUrl: string; mountPath: string; credentialSecretId: string | null; defaultBranch: string }
 export interface Environment { id: string; projectId: string; name: string; networking: "open" | "limited"; allowedHosts: string[]; envNames: string[] }
 export interface SecretRef { id: string; projectId: string; name: string; providerRef: string; purpose: "mcp" | "repo" | "env" | "webhook" }
+export interface Connector { provider: "jira" | "gitlab"; url: string | null; email: string | null; connected: boolean; user?: string }
+export interface IssueImport { ref: string; as: "task" | "goal"; agentId?: string; repoId?: string; spendCapUsd?: number; start?: boolean }
 export interface TaskActivity { at: string; actor: string; message: string }
 export interface Task {
   id: string; projectId: string; name: string; description: string; status: TaskStatus;
@@ -130,6 +132,13 @@ class Api {
 
   tasks(pid: string): Promise<Task[]> { return this.req("GET", `/api/projects/${pid}/tasks`); }
   task(pid: string, id: string): Promise<Task> { return this.req("GET", `/api/projects/${pid}/tasks/${id}`); }
+  connectors(pid: string): Promise<Connector[]> { return this.req("GET", `/api/projects/${pid}/connectors`); }
+  saveConnector(pid: string, provider: Connector["provider"], body: { url: string; token: string; email?: string }): Promise<Connector> {
+    return this.req("PUT", `/api/projects/${pid}/connectors/${provider}`, body);
+  }
+  importIssue(pid: string, body: IssueImport): Promise<{ kind: "task" | "goal"; task?: Task; goal?: Goal }> {
+    return this.req("POST", `/api/projects/${pid}/import`, body);
+  }
   createTask(pid: string, body: Record<string, unknown>): Promise<Task> { return this.req("POST", `/api/projects/${pid}/tasks`, body); }
   setTaskStatus(pid: string, id: string, status: TaskStatus): Promise<Task> {
     return this.req("PATCH", `/api/projects/${pid}/tasks/${id}`, { status });

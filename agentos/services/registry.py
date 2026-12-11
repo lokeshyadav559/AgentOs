@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from agentos.config import Config
     from agentos.services.activity import ActivityService
+    from agentos.services.connectors import ConnectorService
     from agentos.services.files import FileService
     from agentos.services.goals import GoalService
     from agentos.services.inbox import InboxService
@@ -33,11 +34,13 @@ class Services:
     secrets: "SecretService"
     scheduler: "SchedulerService"
     triggers: "TriggerService"
+    connectors: "ConnectorService"
 
 
 async def build_services(config: "Config") -> Services:
     """Wire all services together — avoids circular imports at module level."""
     from agentos.services.activity import ActivityService
+    from agentos.services.connectors import ConnectorService
     from agentos.services.files import FileService
     from agentos.services.goals import GoalService
     from agentos.services.inbox import InboxService
@@ -72,10 +75,12 @@ async def build_services(config: "Config") -> Services:
         secrets=secrets,
         scheduler=None,  # type: ignore[arg-type]
         triggers=None,  # type: ignore[arg-type]
+        connectors=None,  # type: ignore[arg-type]
     )
 
     svc.sessions = SessionService(config, svc)
     svc.scheduler = SchedulerService(svc)
     svc.triggers = TriggerService(svc)
+    svc.connectors = ConnectorService(svc)
 
     return svc

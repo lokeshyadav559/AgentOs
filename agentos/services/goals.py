@@ -52,7 +52,8 @@ class GoalService:
     @staticmethod
     def draft_dod(spec: str) -> list[str]:
         lines = [l.strip() for l in spec.split("\n") if l.strip()]
-        bullets = [re.sub(r"^[-*•]\s*|\d+[.)]\s*", "", l) for l in lines if re.match(r"^[-*•]|\d+[.)]", l)]
+        marker = r"^(?:[-*•]|\d+[.)])\s*"  # leading bullet or "1." / "1)" only — not "(2, 3) " mid-line
+        bullets = [re.sub(marker, "", l) for l in lines if re.match(marker, l)]
         if len(bullets) >= 2:
             return bullets
         sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", spec) if len(s.strip()) > 8]

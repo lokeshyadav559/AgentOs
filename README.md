@@ -67,8 +67,28 @@ agentos push acme agentos.yml           # apply edited YAML
 agentos help
 ```
 
-Agents edit repos you grant them. Their changes are pushed to an
-`agentos/session-<id>` branch for you to review and merge.
+Agents edit repos you grant them. Their changes are pushed to a branch per
+task or goal (`agentos/task-<id>`, `agentos/goal-<id>`) for you to review and merge.
+
+### Jira and GitLab issues
+
+Connect once on the **Connections** page (URL + token), then use **Import
+issue** on the Tasks page, or the CLI. Give it `PROJ-123`, an issue URL, or
+`group/project#12`; it becomes a task (starts right away) or a goal.
+
+- GitLab issues bring their repo: it's added and the agent gets write access.
+  For Jira, pick the repo the agent may change.
+- When the work ends, the agent's summary is posted to the issue. GitLab also
+  gets a merge request from the work branch (`Closes #12`).
+- Tokens: Jira Server / Data Center personal access token (Jira Cloud: email +
+  API token); GitLab personal access token with the `api` scope.
+
+```bash
+AGENTOS_CONNECT_TOKEN=<token> agentos connect acme jira --url https://jira.example.com
+AGENTOS_CONNECT_TOKEN=<token> agentos connect acme gitlab --url https://gitlab.example.com
+agentos import acme PROJ-123 --repo my-service
+agentos import acme https://gitlab.example.com/team/app/-/issues/12 --goal --cap 10
+```
 
 ## Develop
 

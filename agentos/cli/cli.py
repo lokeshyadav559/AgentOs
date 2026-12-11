@@ -256,6 +256,48 @@ def skill_create(
 
 
 # ---------------------------------------------------------------------------
+# Jira / GitLab
+# ---------------------------------------------------------------------------
+
+@app.command("connect")
+def connect(
+    project: str = typer.Argument(..., help="Project slug or id"),
+    provider: str = typer.Argument(..., help="jira or gitlab"),
+    url: str = typer.Option(..., "--url", help="Base URL, e.g. https://jira.example.com"),
+    email: str = typer.Option(None, "--email", help="Jira Cloud only"),
+):
+    """Save a Jira or GitLab connection (token read from AGENTOS_CONNECT_TOKEN or a prompt)."""
+    import os
+    token = os.environ.get("AGENTOS_CONNECT_TOKEN") or typer.prompt("Token", hide_input=True)
+    p = _resolve_project(project)
+    r = _req("PUT", f"/api/projects/{p['id']}/connectors/{provider}", {"url": url, "token": token, "email": email})
+    typer.echo(f"{provider} connected as {r.get('user')}")
+
+
+@app.command("import")
+def import_issue(
+    project: str = typer.Argument(..., help="Project slug or id"),
+    ref: str = typer.Argument(..., help="PROJ-123, an issue URL, or group/project#12"),
+    as_goal: bool = typer.Option(False, "--goal", help="Create a goal instead of a task"),
+    agent: str = typer.Option(None, "--agent", "-a", help="Agent name (default: default)"),
+    repo: str = typer.Option(None, "--repo", help="Jira: repo name the agent may change"),
+    cap: float = typer.Option(None, "--cap", help="Goal spend cap in USD"),
+):
+    """Import a Jira or GitLab issue as a task (or goal) and start it."""
+    p = _resolve_project(project)
+    body: dict = {"ref": ref, "as": "goal" if as_goal else "task", "spendCapUsd": cap}
+    if agent:
+        agents = _req("GET", f"/api/projects/{p['id']}/agents")
+        body["agentId"] = next((a["id"] for a in agents if a["name"] == agent), None) or agent
+    if repo:
+        repos = _req("GET", f"/api/projects/{p['id']}/repos")
+        body["repoId"] = next((r["id"] for r in repos if r["name"] == repo), None) or repo
+    r = _req("POST", f"/api/projects/{p['id']}/import", body)
+    item = r.get(r["kind"], {})
+    typer.echo(f"imported as {r['kind']} {item.get('id')}: {item.get('name') or item.get('title')}")
+
+
+# ---------------------------------------------------------------------------
 # YAML push / pull
 # ---------------------------------------------------------------------------
 
