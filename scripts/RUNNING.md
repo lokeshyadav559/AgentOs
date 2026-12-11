@@ -17,6 +17,9 @@ Set an LLM backend first, or tasks won't start:
 - OpenAI-compatible endpoint: `AGENTOS_LLM_BACKEND=endpoint`, `AGENTOS_LLM_ENDPOINT_URL`, `AGENTOS_LLM_ENDPOINT_API_KEY`
 - Your own keys (default): `ANTHROPIC_API_KEY` and `DEEPSEEK_API_KEY`
 
+Agents run commands in a throwaway sandbox per session when Docker or
+bubblewrap is available (`AGENTOS_SANDBOX=auto`); see the README.
+
 ## Docker
 
     docker run -d --name agentos -p 3000:3000 -v agentos-data:/data \

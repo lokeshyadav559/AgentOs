@@ -42,6 +42,10 @@ RUN pip install --no-cache-dir .
 # Compiled React SPA from web-build stage.
 COPY --from=web-build /app/apps/web/dist ./apps/web/dist
 
+# Docker CLI only (no daemon): with the host's Docker socket mounted, agent
+# shell sandboxes run as sibling containers. Without it, the shell is off.
+COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
+
 # Unprivileged user; /data is the only writable path at runtime.
 RUN useradd --system --uid 10001 --create-home agentos \
     && mkdir -p /data \

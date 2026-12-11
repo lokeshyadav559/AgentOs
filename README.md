@@ -49,6 +49,42 @@ docker logs agentos                     # shows the operator token
 
 The Kiro backend doesn't work inside the image; use it with a local run.
 
+To give agents their shell sandbox in Docker, let AgentOS start sibling
+containers: mount the Docker socket and keep the data folder at the same path
+inside and outside (sandbox containers mount it from the host):
+
+```bash
+docker run -d --name agentos -p 3000:3000 \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  --group-add $(stat -c %g /var/run/docker.sock) \
+  -v /srv/agentos:/srv/agentos -e AGENTOS_DATA_DIR=/srv/agentos \
+  ghcr.io/lokeshyadav559/agentos:latest
+```
+
+Access to the Docker socket is root-level access to the host: only do this on
+a machine you trust AgentOS with. `/srv/agentos` must be writable by uid 10001.
+
+## Agent sandboxes
+
+Agents with the `shell` connection (default, senior-dev,
+implementation-plan-executioner, diagnostic) get a throwaway sandbox per
+session. They can install packages, build, run tests and use git there. Each
+granted repo is mounted at its path, read-only for `git-read`. The sandbox and
+everything outside git-write repos is deleted when the session ends. Git
+credentials and metadata never enter the sandbox; AgentOS commits and pushes.
+
+| Setting | Default | |
+|---|---|---|
+| `AGENTOS_SANDBOX` | `auto` | `docker`, `bwrap` (Linux bubblewrap, lighter), `off`; `auto` picks the first that works |
+| `AGENTOS_SANDBOX_IMAGE` | `ghcr.io/lokeshyadav559/agentos-sandbox:latest` | image for docker sandboxes (`sandbox/Dockerfile`) |
+| `AGENTOS_DOCKER` | `docker` | docker command, e.g. `podman` |
+| `AGENTOS_SANDBOX_CPUS` / `_MEMORY` / `_TIMEOUT` | `2` / `4g` / `600` | per session; timeout is seconds per command |
+
+Network follows the agent's environment: `open` has internet, `limited` has
+none. Secrets listed in the environment's env names are injected into the
+sandbox. Docker sandboxes run as your uid with no capabilities, a read-only
+system and CPU / memory / process limits; bwrap sandboxes only have timeouts.
+
 ## Use it
 
 In the UI: create a project, then add tasks (pick an agent), goals, triggers
@@ -124,7 +160,9 @@ Set the version in `agentos/__init__.py` first.
 
 ## Limitations
 
-- Agents have no shell, so they write tests but can't run them. They log the
-  command to run instead.
+- Without Docker or bubblewrap on the server, agents have no shell: they
+  write tests but can't run them.
+- `limited` environments get no sandbox network at all; allowing specific
+  hosts would need a filtering proxy.
 - There is no GitHub integration yet (issues, PRs). Repo work goes through
   cloned repos.
